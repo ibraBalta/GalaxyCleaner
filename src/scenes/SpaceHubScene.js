@@ -2,12 +2,13 @@ import * as THREE from 'three';
 import { playPopSound } from '../core/audio.js';
 
 export class SpaceHubScene {
-    constructor(vehicle, onEnterLevel, onProgressChanged) {
+    constructor(vehicle, onEnterLevel, onProgressChanged, onUnlockMars) {
         this.scene = new THREE.Scene();
         this.scene.background = new THREE.Color(0x03050c);
         this.vehicle = vehicle;
         this.onEnterLevel = onEnterLevel;
         this.onProgressChanged = onProgressChanged;
+        this.onUnlockMars = onUnlockMars;
 
         this.platformHalfSize = 27;
         this.portals = [];
@@ -17,6 +18,9 @@ export class SpaceHubScene {
         this.stars = null;
         this.galaxy = null;
         this.elapsed = 0;
+        this.marsUnlocked = false;
+        this.marsUnlockCost = 10000;
+        this.marsHoldTimer = 0;
 
         this.setupLights();
         this.setupUniverseAround();
@@ -232,6 +236,81 @@ export class SpaceHubScene {
         spot.labelSprite.material.map.needsUpdate = true;
     }
 
+    drawPortalCard(portal, titleText, subText, borderColor, subColor) {
+        const canvas = portal.label.material.map.image;
+        const ctx = canvas.getContext('2d');
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+        ctx.fillStyle = 'rgba(10, 15, 30, 0.88)';
+        ctx.beginPath();
+        ctx.roundRect(18, 6, canvas.width - 36, canvas.height - 12, 18);
+        ctx.fill();
+
+        ctx.strokeStyle = borderColor;
+        ctx.lineWidth = 3;
+        ctx.stroke();
+
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 28px Segoe UI, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'alphabetic';
+        ctx.fillText(titleText, canvas.width / 2, 42);
+
+        ctx.fillStyle = subColor;
+        ctx.font = 'bold 24px Segoe UI, sans-serif';
+        ctx.fillText(subText, canvas.width / 2, 80);
+
+        portal.label.material.map.needsUpdate = true;
+    }
+
+    updatePortalVisuals(portal, playerMoney) {
+        if (portal.id === 'earth') {
+            this.drawPortalCard(portal, 'WORLD 1: EARTH', 'ENTER', '#34d399', '#34d399');
+            return;
+        }
+
+        if (portal.id === 'mars') {
+            const unlocked = this.marsUnlocked;
+            portal.locked = !unlocked;
+
+            portal.pad.material.color.setHex(unlocked ? portal.color : 0xf97316);
+            portal.planet.material.color.setHex(unlocked ? portal.color : 0x9a3412);
+            portal.planet.material.emissive.setHex(unlocked ? portal.emissive : 0x7c2d12);
+            portal.planet.material.emissiveIntensity = unlocked ? 0.45 : 0.2;
+
+            if (unlocked) {
+                this.drawPortalCard(portal, 'WORLD 2: MARS', 'ENTER', '#fb923c', '#fb923c');
+            } else {
+                const canAfford = playerMoney >= this.marsUnlockCost;
+                this.drawPortalCard(
+                    portal,
+                    'WORLD 2: MARS',
+                    `UNLOCK $${this.marsUnlockCost.toLocaleString()}`,
+                    canAfford ? '#2ecc71' : '#94a3b8',
+                    canAfford ? '#2ecc71' : '#f87171'
+                );
+            }
+        }
+    }
+
+    setPortalProgressArc(portal, pct) {
+        if (!portal.progressArc) return;
+        if (pct <= 0.001) {
+            portal.progressArc.visible = false;
+            return;
+        }
+        portal.progressArc.visible = true;
+        portal.progressArc.geometry.dispose();
+        portal.progressArc.geometry = new THREE.RingGeometry(
+            portal.radius - 0.45,
+            portal.radius - 0.14,
+            40,
+            1,
+            0,
+            Math.min(Math.PI * 2, pct * Math.PI * 2)
+        );
+    }
+
     setupNorthPortals() {
         const worlds = [
             { id: 'earth', name: 'WORLD 1: EARTH', x: -6.5, z: -18, color: 0x2ecc71, emissive: 0x2980b9, locked: false },
@@ -245,7 +324,7 @@ export class SpaceHubScene {
             const pad = new THREE.Mesh(
                 new THREE.RingGeometry(2.5, 3.05, 40),
                 new THREE.MeshBasicMaterial({
-                    color: cfg.locked ? 0x64748b : cfg.color,
+                    color: cfg.locked ? 0xf97316 : cfg.color,
                     side: THREE.DoubleSide
                 })
             );
@@ -253,25 +332,34 @@ export class SpaceHubScene {
             pad.position.y = 0.03;
             group.add(pad);
 
+            const progressArc = new THREE.Mesh(
+                new THREE.RingGeometry(2.5, 2.81, 40, 1, 0, 0.01),
+                new THREE.MeshBasicMaterial({ color: 0x2ecc71, side: THREE.DoubleSide })
+            );
+            progressArc.rotation.x = -Math.PI / 2;
+            progressArc.position.y = 0.05;
+            progressArc.visible = false;
+            group.add(progressArc);
+
             const planet = new THREE.Mesh(
                 new THREE.IcosahedronGeometry(1.5, 2),
                 new THREE.MeshStandardMaterial({
-                    color: cfg.locked ? 0x475569 : cfg.color,
-                    emissive: cfg.locked ? 0x000000 : cfg.emissive,
-                    emissiveIntensity: 0.45,
+                    color: cfg.locked ? 0x9a3412 : cfg.color,
+                    emissive: cfg.locked ? 0x7c2d12 : cfg.emissive,
+                    emissiveIntensity: 0.35,
                     roughness: 0.4
                 })
             );
             planet.position.y = 2.55;
             group.add(planet);
 
-            const label = this.makeLabelSprite(cfg.name, cfg.locked ? '#94a3b8' : '#ffffff', 512, 110);
+            const label = this.makeLabelSprite(cfg.name, '#ffffff', 512, 110);
             label.position.set(0, 4.8, 0);
             label.scale.set(6.8, 1.5, 1);
             group.add(label);
 
             this.scene.add(group);
-            this.portals.push({ ...cfg, planet, radius: 2.95 });
+            this.portals.push({ ...cfg, pad, progressArc, planet, label, radius: 2.95 });
         });
     }
 
@@ -515,13 +603,15 @@ export class SpaceHubScene {
         const suctionT = (Math.min(10, Math.max(1, suctionSpot?.level || 1)) - 1) / 9;
         const capacityT = (Math.min(10, Math.max(1, capacitySpot?.level || 1)) - 1) / 9;
 
-        // Exponential growth: min * (max / min)^t
         playerState.speed = 18 * Math.pow(30 / 18, speedT);
         playerState.suctionRadius = 6 * Math.pow(12 / 6, suctionT);
         playerState.maxCargo = Math.round(150 * Math.pow(1000 / 150, capacityT));
     }
 
-    enter(playerState, savedUpgrades = null) {
+    enter(playerState, savedUpgrades = null, marsUnlocked = false) {
+        this.marsUnlocked = Boolean(marsUnlocked);
+        this.marsHoldTimer = 0;
+
         if (savedUpgrades) {
             for (const spot of this.upgradeSpots) {
                 if (savedUpgrades[spot.key]) {
@@ -543,6 +633,10 @@ export class SpaceHubScene {
         for (const spot of this.upgradeSpots) {
             this.resetSpotProgress(spot);
             this.updateSpotLabel(spot, playerState.money);
+        }
+        for (const p of this.portals) {
+            this.setPortalProgressArc(p, 0);
+            this.updatePortalVisuals(p, playerState.money);
         }
     }
 
@@ -580,12 +674,47 @@ export class SpaceHubScene {
 
         for (const p of this.portals) {
             p.planet.rotation.y += dt * 0.8;
-            if (!p.locked) {
-                const d = Math.hypot(playerState.pos.x - p.x, playerState.pos.z - p.z);
-                if (d < p.radius) {
-                    this.onEnterLevel(p.id);
-                    return;
+            const d = Math.hypot(playerState.pos.x - p.x, playerState.pos.z - p.z);
+
+            if (p.id === 'mars' && !this.marsUnlocked) {
+                if (d < p.radius && playerState.money >= this.marsUnlockCost) {
+                    const requiredTime = this.getRequiredHoldDuration(0);
+                    this.marsHoldTimer += dt;
+                    this.setPortalProgressArc(p, this.marsHoldTimer / requiredTime);
+
+                    if (this.marsHoldTimer >= requiredTime) {
+                        this.marsHoldTimer = 0;
+                        this.setPortalProgressArc(p, 0);
+                        this.marsUnlocked = true;
+                        playerState.money -= this.marsUnlockCost;
+                        playPopSound(880, 0.07);
+
+                        const startPos = new THREE.Vector3(playerState.pos.x, 1.2, playerState.pos.z);
+                        const targetPos = new THREE.Vector3(p.x, 1.5, p.z);
+                        for (let b = 0; b < 6; b++) {
+                            this.spawnFlyingCash(startPos, targetPos);
+                        }
+
+                        if (this.onUnlockMars) this.onUnlockMars();
+                        for (const s of this.upgradeSpots) {
+                            this.updateSpotLabel(s, playerState.money);
+                        }
+                        for (const portal of this.portals) {
+                            this.updatePortalVisuals(portal, playerState.money);
+                        }
+                    }
+                } else {
+                    if (this.marsHoldTimer > 0 || p.progressArc?.visible) {
+                        this.marsHoldTimer = 0;
+                        this.setPortalProgressArc(p, 0);
+                    }
                 }
+                continue;
+            }
+
+            if (!p.locked && d < p.radius) {
+                this.onEnterLevel(p.id);
+                return;
             }
         }
 
@@ -619,6 +748,9 @@ export class SpaceHubScene {
 
                     for (const s of this.upgradeSpots) {
                         this.updateSpotLabel(s, playerState.money);
+                    }
+                    for (const portal of this.portals) {
+                        this.updatePortalVisuals(portal, playerState.money);
                     }
                     this.onProgressChanged(this.getUpgradesMap());
 

@@ -1,8 +1,10 @@
 export function setupDevTools({
                                   playerState,
                                   savedUpgrades,
+                                  setMarsUnlocked,
                                   hubScene,
                                   earthScene,
+                                  marsScene,
                                   sdk,
                                   updateHUD,
                                   switchMode
@@ -98,6 +100,9 @@ export function setupDevTools({
         for (const s of hubScene.upgradeSpots) {
             hubScene.updateSpotLabel(s, playerState.money);
         }
+        for (const p of hubScene.portals) {
+            hubScene.updatePortalVisuals(p, playerState.money);
+        }
         sdk.saveData('gc_upgrades', currentMap);
         sdk.saveData('gc_money', playerState.money);
         updateHUD(false);
@@ -130,44 +135,59 @@ export function setupDevTools({
     });
 
     addBtn('FILL CARGO', '#d97706', () => {
-        for (let i = 0; i < earthScene.itemConfig.count && playerState.cargo < playerState.maxCargo; i++) {
-            if (earthScene.active[i]) {
-                earthScene.active[i] = 0;
-                earthScene.remaining--;
+        const targetScene = marsScene && marsScene.scene && document.getElementById('zone-title')?.textContent === 'WORLD 2: MARS'
+            ? marsScene
+            : earthScene;
+
+        for (let i = 0; i < targetScene.itemConfig.count && playerState.cargo < playerState.maxCargo; i++) {
+            if (targetScene.active[i]) {
+                targetScene.active[i] = 0;
+                targetScene.remaining--;
                 playerState.cargo++;
-                earthScene.cargoItems.push({
+                targetScene.cargoItems.push({
                     idx: i,
-                    value: earthScene.valueArr[i],
-                    color: earthScene.colorHexArr[i]
+                    value: targetScene.valueArr[i],
+                    color: targetScene.colorHexArr[i]
                 });
-                earthScene.dummy.position.set(0, -100, 0);
-                earthScene.dummy.scale.set(0, 0, 0);
-                earthScene.dummy.updateMatrix();
-                earthScene.instancedItems.setMatrixAt(i, earthScene.dummy.matrix);
+                targetScene.dummy.position.set(0, -100, 0);
+                targetScene.dummy.scale.set(0, 0, 0);
+                targetScene.dummy.updateMatrix();
+                targetScene.instancedItems.setMatrixAt(i, targetScene.dummy.matrix);
             }
         }
-        earthScene.instancedItems.instanceMatrix.needsUpdate = true;
-        earthScene.saveWorldState();
+        targetScene.instancedItems.instanceMatrix.needsUpdate = true;
+        targetScene.saveWorldState();
         updateHUD(false);
     });
 
     addBtn('RESPAWN ORES', '#7c3aed', () => {
         playerState.cargo = 0;
         earthScene.spawnItems(true);
+        if (marsScene) marsScene.spawnItems(true);
         updateHUD(false);
     });
 
     addBtn('RESET SAVE', '#dc2626', () => {
-        sdk.clearData(['gc_money', 'gc_upgrades', 'gc_world_earth_v1']);
+        sdk.clearData(['gc_money', 'gc_upgrades', 'gc_mars_unlocked', 'gc_world_earth_v1', 'gc_world_mars_v1']);
 
         playerState.money = 0;
         playerState.cargo = 0;
         earthScene.cargoItems = [];
         earthScene.spawnItems(true);
+        if (marsScene) {
+            marsScene.cargoItems = [];
+            marsScene.spawnItems(true);
+        }
 
         savedUpgrades.speed = 1;
         savedUpgrades.suction = 1;
         savedUpgrades.capacity = 1;
+
+        if (typeof setMarsUnlocked === 'function') {
+            setMarsUnlocked(false);
+        }
+        hubScene.marsUnlocked = false;
+        hubScene.marsHoldTimer = 0;
 
         for (const spot of hubScene.upgradeSpots) {
             spot.level = 1;
@@ -177,6 +197,10 @@ export function setupDevTools({
         hubScene.applyUpgradeStats(playerState);
         for (const s of hubScene.upgradeSpots) {
             hubScene.updateSpotLabel(s, 0);
+        }
+        for (const p of hubScene.portals) {
+            hubScene.setPortalProgressArc(p, 0);
+            hubScene.updatePortalVisuals(p, 0);
         }
 
         switchMode('hub');

@@ -4,12 +4,14 @@ import { setupDevTools } from './core/devtools.js';
 import { Vehicle } from './entities/Vehicle.js';
 import { SpaceHubScene } from './scenes/SpaceHubScene.js';
 import { EarthLevelScene } from './scenes/EarthLevelScene.js';
+import { MarsLevelScene } from './scenes/MarsLevelScene.js';
 
 async function bootstrap() {
     await sdk.init();
 
     const savedMoney = sdk.loadData('gc_money', 0);
     const savedUpgrades = sdk.loadData('gc_upgrades', { speed: 1, suction: 1, capacity: 1 });
+    let marsUnlocked = Boolean(sdk.loadData('gc_mars_unlocked', false));
 
     const playerState = {
         pos: new THREE.Vector3(),
@@ -54,6 +56,12 @@ async function bootstrap() {
         return Number.isInteger(val) ? String(val) : val.toFixed(1);
     }
 
+    function getActivePlanetScene() {
+        if (currentMode === 'earth') return earthScene;
+        if (currentMode === 'mars') return marsScene;
+        return null;
+    }
+
     function updateHUD(saveMoney = false) {
         elMoney.textContent = playerState.money;
         elCargo.textContent = playerState.cargo;
@@ -61,7 +69,8 @@ async function bootstrap() {
         elStatSpeed.textContent = formatStat(playerState.speed);
         elStatZone.textContent = formatStat(playerState.suctionRadius);
         elStatCap.textContent = playerState.maxCargo;
-        if (earthScene) elRemaining.textContent = earthScene.remaining;
+        const planetScene = getActivePlanetScene();
+        if (planetScene) elRemaining.textContent = planetScene.remaining;
         if (saveMoney) sdk.saveData('gc_money', playerState.money);
     }
 
@@ -79,14 +88,31 @@ async function bootstrap() {
         ]
     });
 
+    const marsScene = new MarsLevelScene(vehicle, updateHUD, {
+        count: 10000,
+        seed: 4242,
+        types: [
+            { name: 'pyrite', color: 0xf97316, value: 25, weight: 0.6 },
+            { name: 'cobalt', color: 0x60a5fa, value: 55, weight: 0.28 },
+            { name: 'aether', color: 0xe879f9, value: 120, weight: 0.12 }
+        ]
+    });
+
     const hubScene = new SpaceHubScene(
         vehicle,
         (levelId) => {
             if (levelId === 'earth') switchMode('earth');
+            else if (levelId === 'mars') switchMode('mars');
         },
         (upgradesMap) => {
             Object.assign(savedUpgrades, upgradesMap);
             sdk.saveData('gc_upgrades', upgradesMap);
+            sdk.saveData('gc_money', playerState.money);
+            updateHUD(false);
+        },
+        () => {
+            marsUnlocked = true;
+            sdk.saveData('gc_mars_unlocked', true);
             sdk.saveData('gc_money', playerState.money);
             updateHUD(false);
         }
@@ -97,12 +123,12 @@ async function bootstrap() {
 
         if (mode === 'hub') {
             activeScene = hubScene;
-            hubScene.enter(playerState, savedUpgrades);
+            hubScene.enter(playerState, savedUpgrades, marsUnlocked);
             elZoneTitle.textContent = 'SPACE HUB';
             elCargoBox.classList.add('hidden');
             elRemainingBox.classList.add('hidden');
             btnHub.classList.add('hidden');
-            hint.textContent = 'Stand on LEFT pads to upgrade (hold for fast multi-buy) • Enter NORTH portals';
+            hint.textContent = 'Stand on LEFT pads to upgrade • Stand on MARS portal ($10,000) to unlock';
             sdk.setContext({ zone: 'space_hub' });
         } else if (mode === 'earth') {
             activeScene = earthScene;
@@ -113,12 +139,22 @@ async function bootstrap() {
             btnHub.classList.remove('hidden');
             hint.textContent = 'Vacuum items and return to the SPACESHIP ZONE to sell';
             sdk.setContext({ zone: 'level_1_earth' });
+        } else if (mode === 'mars') {
+            activeScene = marsScene;
+            marsScene.enter(playerState);
+            elZoneTitle.textContent = 'WORLD 2: MARS';
+            elCargoBox.classList.remove('hidden');
+            elRemainingBox.classList.remove('hidden');
+            btnHub.classList.remove('hidden');
+            hint.textContent = 'Use DUST GEYSERS to lift ores • Return to BASE to sell';
+            sdk.setContext({ zone: 'level_2_mars' });
         }
         updateHUD(false);
     }
 
     btnHub.addEventListener('click', () => {
-        earthScene.releaseCargoToWorld(playerState);
+        const planetScene = getActivePlanetScene();
+        if (planetScene) planetScene.releaseCargoToWorld(playerState);
         switchMode('hub');
     });
 
@@ -134,8 +170,12 @@ async function bootstrap() {
         sdk.gameplayStop();
         sdk.saveData('gc_money', playerState.money);
         sdk.saveData('gc_upgrades', savedUpgrades);
+        sdk.saveData('gc_mars_unlocked', marsUnlocked);
         if (earthScene.worldDirty || earthScene.cargoItems.length > 0) {
             earthScene.saveWorldState();
+        }
+        if (marsScene.worldDirty || marsScene.cargoItems.length > 0) {
+            marsScene.saveWorldState();
         }
     });
 
@@ -217,8 +257,12 @@ async function bootstrap() {
     setupDevTools({
         playerState,
         savedUpgrades,
+        setMarsUnlocked: (val) => {
+            marsUnlocked = Boolean(val);
+        },
         hubScene,
         earthScene,
+        marsScene,
         sdk,
         updateHUD,
         switchMode
