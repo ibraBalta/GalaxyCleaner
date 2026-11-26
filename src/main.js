@@ -1,0 +1,288 @@
+import * as THREE from 'three';
+import { sdk } from './core/sdk.js';
+import { setupDevTools } from './core/devtools.js';
+import { Vehicle } from './entities/Vehicle.js';
+import { SpaceHubScene } from './scenes/SpaceHubScene.js';
+import { EarthLevelScene } from './scenes/EarthLevelScene.js';
+
+async function bootstrap() {
+    await sdk.init();
+
+    const savedMoney = sdk.loadData('gc_money', 0);
+    const savedUpgrades = sdk.loadData('gc_upgrades', { speed: 1, suction: 1, capacity: 1 });
+
+    const playerState = {
+        pos: new THREE.Vector3(),
+        vel: new THREE.Vector3(),
+        rotation: 0,
+        speed: 18,
+        bodyRadius: 1.45,
+        suctionRadius: 6,
+        suctionForce: 55,
+        collectRadius: 1.75,
+        cargo: 0,
+        maxCargo: 150,
+        money: savedMoney
+    };
+
+    const camera = new THREE.PerspectiveCamera(55, window.innerWidth / window.innerHeight, 0.1, 300);
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    document.body.appendChild(renderer.domElement);
+
+    const elMoney = document.getElementById('money');
+    const elCargo = document.getElementById('cargo');
+    const elMaxCargo = document.getElementById('max-cargo');
+    const elStatSpeed = document.getElementById('stat-speed');
+    const elStatZone = document.getElementById('stat-zone');
+    const elStatCap = document.getElementById('stat-cap');
+    const elRemaining = document.getElementById('remaining');
+    const elCargoBox = document.getElementById('cargo-box');
+    const elRemainingBox = document.getElementById('remaining-box');
+    const elZoneTitle = document.getElementById('zone-title');
+    const btnHub = document.getElementById('btn-hub');
+    const hint = document.getElementById('controls-hint');
+
+    const joystickBase = document.getElementById('joystick-base');
+    const joystickKnob = document.getElementById('joystick-knob');
+    const maxJoystickRadius = 34;
+
+    function formatStat(val) {
+        return Number.isInteger(val) ? String(val) : val.toFixed(1);
+    }
+
+    function updateHUD(saveMoney = false) {
+        elMoney.textContent = playerState.money;
+        elCargo.textContent = playerState.cargo;
+        elMaxCargo.textContent = playerState.maxCargo;
+        elStatSpeed.textContent = formatStat(playerState.speed);
+        elStatZone.textContent = formatStat(playerState.suctionRadius);
+        elStatCap.textContent = playerState.maxCargo;
+        if (earthScene) elRemaining.textContent = earthScene.remaining;
+        if (saveMoney) sdk.saveData('gc_money', playerState.money);
+    }
+
+    const vehicle = new Vehicle();
+    let activeScene = null;
+    let currentMode = 'hub';
+
+    const earthScene = new EarthLevelScene(vehicle, updateHUD, {
+        count: 10000,
+        seed: 1337,
+        types: [
+            { name: 'gold', color: 0xffd700, value: 10, weight: 0.65 },
+            { name: 'silver', color: 0xe2e8f0, value: 5, weight: 0.25 },
+            { name: 'gem', color: 0x38bdf8, value: 25, weight: 0.1 }
+        ]
+    });
+
+    const hubScene = new SpaceHubScene(
+        vehicle,
+        (levelId) => {
+            if (levelId === 'earth') switchMode('earth');
+        },
+        (upgradesMap) => {
+            Object.assign(savedUpgrades, upgradesMap);
+            sdk.saveData('gc_upgrades', upgradesMap);
+            sdk.saveData('gc_money', playerState.money);
+            updateHUD(false);
+        }
+    );
+
+    function switchMode(mode) {
+        currentMode = mode;
+
+        if (mode === 'hub') {
+            activeScene = hubScene;
+            hubScene.enter(playerState, savedUpgrades);
+            elZoneTitle.textContent = 'SPACE HUB';
+            elCargoBox.classList.add('hidden');
+            elRemainingBox.classList.add('hidden');
+            btnHub.classList.add('hidden');
+            hint.textContent = 'Stand on LEFT pads to upgrade (hold for fast multi-buy) • Enter NORTH portals';
+            sdk.setContext({ zone: 'space_hub' });
+        } else if (mode === 'earth') {
+            activeScene = earthScene;
+            earthScene.enter(playerState);
+            elZoneTitle.textContent = 'WORLD 1: EARTH';
+            elCargoBox.classList.remove('hidden');
+            elRemainingBox.classList.remove('hidden');
+            btnHub.classList.remove('hidden');
+            hint.textContent = 'Vacuum items and return to the SPACESHIP ZONE to sell';
+            sdk.setContext({ zone: 'level_1_earth' });
+        }
+        updateHUD(false);
+    }
+
+    btnHub.addEventListener('click', () => {
+        earthScene.releaseCargoToWorld(playerState);
+        switchMode('hub');
+    });
+
+    document.addEventListener('visibilitychange', () => {
+        if (document.hidden) {
+            sdk.gameplayStop();
+        } else {
+            sdk.gameplayStart();
+        }
+    });
+
+    window.addEventListener('pagehide', () => {
+        sdk.gameplayStop();
+        sdk.saveData('gc_money', playerState.money);
+        sdk.saveData('gc_upgrades', savedUpgrades);
+        if (earthScene.worldDirty || earthScene.cargoItems.length > 0) {
+            earthScene.saveWorldState();
+        }
+    });
+
+    const keys = {};
+    window.addEventListener('keydown', (e) => { keys[e.code] = true; });
+    window.addEventListener('keyup', (e) => { keys[e.code] = false; });
+
+    let activePointerId = null;
+    let pointerStart = { x: 0, y: 0 };
+    let stickVec = { x: 0, y: 0 };
+
+    function resetJoystick() {
+        activePointerId = null;
+        stickVec.x = 0;
+        stickVec.y = 0;
+        joystickBase.classList.add('hidden');
+        joystickKnob.style.transform = 'translate(0px, 0px)';
+    }
+
+    window.addEventListener('pointerdown', (e) => {
+        if (e.target.closest('button') || e.target.closest('#devtools-panel') || activePointerId !== null) return;
+        activePointerId = e.pointerId;
+        pointerStart = { x: e.clientX, y: e.clientY };
+        stickVec.x = 0;
+        stickVec.y = 0;
+
+        if (e.pointerType === 'touch') {
+            joystickBase.style.left = `${e.clientX}px`;
+            joystickBase.style.top = `${e.clientY}px`;
+            joystickKnob.style.transform = 'translate(0px, 0px)';
+            joystickBase.classList.remove('hidden');
+        }
+    });
+
+    window.addEventListener('pointermove', (e) => {
+        if (e.pointerId !== activePointerId) return;
+        const dx = e.clientX - pointerStart.x;
+        const dy = e.clientY - pointerStart.y;
+        const dist = Math.hypot(dx, dy);
+
+        if (dist < 6) {
+            stickVec.x = 0;
+            stickVec.y = 0;
+            if (e.pointerType === 'touch') {
+                joystickKnob.style.transform = 'translate(0px, 0px)';
+            }
+            return;
+        }
+
+        const clampedDist = Math.min(dist, maxJoystickRadius);
+        const nx = dx / dist;
+        const ny = dy / dist;
+        const strength = clampedDist / maxJoystickRadius;
+
+        stickVec.x = nx * strength;
+        stickVec.y = ny * strength;
+
+        if (e.pointerType === 'touch') {
+            joystickKnob.style.transform = `translate(${nx * clampedDist}px, ${ny * clampedDist}px)`;
+        }
+    });
+
+    window.addEventListener('pointerup', (e) => {
+        if (e.pointerId === activePointerId) resetJoystick();
+    });
+
+    window.addEventListener('pointercancel', (e) => {
+        if (e.pointerId === activePointerId) resetJoystick();
+    });
+
+    window.addEventListener('resize', () => {
+        camera.aspect = window.innerWidth / window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    switchMode('hub');
+
+    setupDevTools({
+        playerState,
+        savedUpgrades,
+        hubScene,
+        earthScene,
+        sdk,
+        updateHUD,
+        switchMode
+    });
+
+    sdk.loadingStop();
+    sdk.gameplayStart();
+
+    const clock = new THREE.Clock();
+
+    function animate() {
+        requestAnimationFrame(animate);
+        const dt = Math.min(clock.getDelta(), 0.05);
+
+        let inputX = 0;
+        let inputZ = 0;
+        if (keys['KeyW'] || keys['ArrowUp']) inputZ -= 1;
+        if (keys['KeyS'] || keys['ArrowDown']) inputZ += 1;
+        if (keys['KeyA'] || keys['ArrowLeft']) inputX -= 1;
+        if (keys['KeyD'] || keys['ArrowRight']) inputX += 1;
+
+        if (inputX === 0 && inputZ === 0 && (stickVec.x !== 0 || stickVec.y !== 0)) {
+            inputX = stickVec.x;
+            inputZ = stickVec.y;
+        }
+
+        if (inputX !== 0 || inputZ !== 0) {
+            const mag = Math.min(1, Math.hypot(inputX, inputZ));
+            const len = Math.hypot(inputX, inputZ) || 1;
+            const dirX = inputX / len;
+            const dirZ = inputZ / len;
+
+            playerState.vel.x = THREE.MathUtils.lerp(playerState.vel.x, dirX * playerState.speed * mag, 12 * dt);
+            playerState.vel.z = THREE.MathUtils.lerp(playerState.vel.z, dirZ * playerState.speed * mag, 12 * dt);
+
+            const targetRot = Math.atan2(-dirX, -dirZ);
+            let diff = targetRot - playerState.rotation;
+            while (diff < -Math.PI) diff += Math.PI * 2;
+            while (diff > Math.PI) diff -= Math.PI * 2;
+            playerState.rotation += diff * 14 * dt;
+        } else {
+            playerState.vel.x = THREE.MathUtils.lerp(playerState.vel.x, 0, 10 * dt);
+            playerState.vel.z = THREE.MathUtils.lerp(playerState.vel.z, 0, 10 * dt);
+        }
+
+        playerState.pos.x += playerState.vel.x * dt;
+        playerState.pos.z += playerState.vel.z * dt;
+
+        activeScene.update(dt, playerState);
+
+        const isPortrait = window.innerHeight > window.innerWidth;
+        const speedFactor = Math.hypot(playerState.vel.x, playerState.vel.z) / playerState.speed;
+        const baseHeight = (currentMode === 'hub' ? 16 : 18) + (isPortrait ? 5 : 0);
+        const baseDist = (currentMode === 'hub' ? 17 : 18) + (isPortrait ? 5 : 0);
+
+        camera.position.x = THREE.MathUtils.lerp(camera.position.x, playerState.pos.x, 8 * dt);
+        camera.position.y = THREE.MathUtils.lerp(camera.position.y, baseHeight + speedFactor * 2.5, 5 * dt);
+        camera.position.z = THREE.MathUtils.lerp(camera.position.z, playerState.pos.z + baseDist + speedFactor * 2.5, 8 * dt);
+        camera.lookAt(playerState.pos.x, 0.5, playerState.pos.z - 1);
+
+        renderer.render(activeScene.scene, camera);
+    }
+
+    animate();
+}
+
+bootstrap();

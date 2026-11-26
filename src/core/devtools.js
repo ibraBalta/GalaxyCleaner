@@ -1,0 +1,187 @@
+export function setupDevTools({
+                                  playerState,
+                                  savedUpgrades,
+                                  hubScene,
+                                  earthScene,
+                                  sdk,
+                                  updateHUD,
+                                  switchMode
+                              }) {
+    const isLocal =
+        window.location.hostname === 'localhost' ||
+        window.location.hostname === '127.0.0.1' ||
+        window.location.hostname === '';
+
+    const container = document.createElement('div');
+    container.id = 'devtools-panel';
+    if (!isLocal) container.classList.add('hidden');
+
+    Object.assign(container.style, {
+        position: 'fixed',
+        bottom: 'calc(14px + env(safe-area-inset-bottom))',
+        left: 'calc(14px + env(safe-area-inset-left))',
+        zIndex: '9999',
+        background: 'rgba(10, 15, 30, 0.92)',
+        border: '2px solid #38bdf8',
+        borderRadius: '10px',
+        padding: '8px',
+        display: 'flex',
+        flexDirection: 'column',
+        gap: '6px',
+        fontFamily: 'Segoe UI, sans-serif',
+        fontSize: '12px',
+        color: '#f8fafc',
+        boxShadow: '0 4px 14px rgba(0,0,0,0.6)',
+        pointerEvents: 'auto'
+    });
+
+    const header = document.createElement('div');
+    Object.assign(header.style, {
+        display: 'flex',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+        gap: '10px',
+        fontWeight: '800',
+        color: '#38bdf8',
+        cursor: 'pointer'
+    });
+    header.innerHTML = '<span>DEVTOOLS [F2]</span><span id="dev-toggle">−</span>';
+    container.appendChild(header);
+
+    const body = document.createElement('div');
+    Object.assign(body.style, {
+        display: 'grid',
+        gridTemplateColumns: '1fr 1fr',
+        gap: '5px'
+    });
+    container.appendChild(body);
+
+    let collapsed = false;
+    header.addEventListener('click', () => {
+        collapsed = !collapsed;
+        body.style.display = collapsed ? 'none' : 'grid';
+        header.querySelector('#dev-toggle').textContent = collapsed ? '+' : '−';
+    });
+
+    window.addEventListener('keydown', (e) => {
+        if (e.code === 'F2') {
+            container.classList.toggle('hidden');
+        }
+    });
+
+    function addBtn(label, bgColor, onClick) {
+        const btn = document.createElement('button');
+        btn.textContent = label;
+        Object.assign(btn.style, {
+            background: bgColor,
+            color: '#ffffff',
+            border: 'none',
+            borderRadius: '6px',
+            padding: '6px 8px',
+            minHeight: '28px',
+            fontSize: '11px',
+            fontWeight: '800',
+            cursor: 'pointer',
+            whiteSpace: 'nowrap'
+        });
+        btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            onClick();
+        });
+        body.appendChild(btn);
+    }
+
+    function syncHubAndSave() {
+        const currentMap = hubScene.getUpgradesMap();
+        Object.assign(savedUpgrades, currentMap);
+        hubScene.applyUpgradeStats(playerState);
+        for (const s of hubScene.upgradeSpots) {
+            hubScene.updateSpotLabel(s, playerState.money);
+        }
+        sdk.saveData('gc_upgrades', currentMap);
+        sdk.saveData('gc_money', playerState.money);
+        updateHUD(false);
+    }
+
+    addBtn('+$100,000', '#16a34a', () => {
+        playerState.money += 100000;
+        syncHubAndSave();
+    });
+
+    addBtn('CASH = 0', '#ca8a04', () => {
+        playerState.money = 0;
+        syncHubAndSave();
+    });
+
+    addBtn('+1 LVL ALL', '#0ea5e9', () => {
+        for (const spot of hubScene.upgradeSpots) {
+            const cap = spot.maxLevel || 10;
+            spot.level = Math.min(cap, spot.level + 1);
+        }
+        syncHubAndSave();
+    });
+
+    addBtn('+5 UPGRADES', '#0284c7', () => {
+        for (const spot of hubScene.upgradeSpots) {
+            const cap = spot.maxLevel || 10;
+            spot.level = Math.min(cap, spot.level + 5);
+        }
+        syncHubAndSave();
+    });
+
+    addBtn('FILL CARGO', '#d97706', () => {
+        for (let i = 0; i < earthScene.itemConfig.count && playerState.cargo < playerState.maxCargo; i++) {
+            if (earthScene.active[i]) {
+                earthScene.active[i] = 0;
+                earthScene.remaining--;
+                playerState.cargo++;
+                earthScene.cargoItems.push({
+                    idx: i,
+                    value: earthScene.valueArr[i],
+                    color: earthScene.colorHexArr[i]
+                });
+                earthScene.dummy.position.set(0, -100, 0);
+                earthScene.dummy.scale.set(0, 0, 0);
+                earthScene.dummy.updateMatrix();
+                earthScene.instancedItems.setMatrixAt(i, earthScene.dummy.matrix);
+            }
+        }
+        earthScene.instancedItems.instanceMatrix.needsUpdate = true;
+        earthScene.saveWorldState();
+        updateHUD(false);
+    });
+
+    addBtn('RESPAWN ORES', '#7c3aed', () => {
+        playerState.cargo = 0;
+        earthScene.spawnItems(true);
+        updateHUD(false);
+    });
+
+    addBtn('RESET SAVE', '#dc2626', () => {
+        sdk.clearData(['gc_money', 'gc_upgrades', 'gc_world_earth_v1']);
+
+        playerState.money = 0;
+        playerState.cargo = 0;
+        earthScene.cargoItems = [];
+        earthScene.spawnItems(true);
+
+        savedUpgrades.speed = 1;
+        savedUpgrades.suction = 1;
+        savedUpgrades.capacity = 1;
+
+        for (const spot of hubScene.upgradeSpots) {
+            spot.level = 1;
+            hubScene.resetSpotProgress(spot);
+        }
+
+        hubScene.applyUpgradeStats(playerState);
+        for (const s of hubScene.upgradeSpots) {
+            hubScene.updateSpotLabel(s, 0);
+        }
+
+        switchMode('hub');
+        updateHUD(false);
+    });
+
+    document.body.appendChild(container);
+}
