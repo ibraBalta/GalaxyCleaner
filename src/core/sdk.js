@@ -2,6 +2,7 @@ class CrazyGamesManager {
     constructor() {
         this.initialized = false;
         this.isMuted = false;
+        this.systemInfo = null;
         this.settingsListeners = new Set();
     }
 
@@ -15,6 +16,7 @@ class CrazyGamesManager {
                 }
                 this.initialized = true;
                 this.isMuted = Boolean(window.CrazyGames.SDK.game?.settings?.muteAudio);
+                this.systemInfo = window.CrazyGames.SDK.user?.systemInfo || null;
                 window.CrazyGames.SDK.game?.addSettingsChangeListener?.((settings) => {
                     this.isMuted = Boolean(settings.muteAudio);
                     for (const listener of this.settingsListeners) {
@@ -25,6 +27,14 @@ class CrazyGamesManager {
                 console.warn('CrazyGames SDK init error:', e);
             }
         }
+    }
+
+    isMobileOrTablet() {
+        const deviceType = this.systemInfo?.deviceType || window.CrazyGames?.SDK?.user?.systemInfo?.deviceType;
+        if (deviceType) {
+            return deviceType === 'mobile' || deviceType === 'tablet';
+        }
+        return false;
     }
 
     onSettingsChange(callback) {
@@ -113,10 +123,16 @@ class CrazyGamesManager {
         }
     }
 
-    clearData() {
+    clearData(keys) {
         if (!this.initialized || !window.CrazyGames?.SDK?.data) return;
         try {
-            window.CrazyGames.SDK.data.clear();
+            if (Array.isArray(keys)) {
+                for (const key of keys) {
+                    window.CrazyGames.SDK.data.removeItem?.(key);
+                }
+            } else {
+                window.CrazyGames.SDK.data.clear();
+            }
         } catch (e) {
             console.warn('Clear error:', e);
         }

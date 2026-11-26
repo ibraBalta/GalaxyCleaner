@@ -9,6 +9,8 @@ import { MarsLevelScene } from './scenes/MarsLevelScene.js';
 async function bootstrap() {
     await sdk.init();
 
+    const isMobileDevice = sdk.isMobileOrTablet();
+
     const savedMoney = sdk.loadData('gc_money', 0);
     const savedUpgrades = sdk.loadData('gc_upgrades', { speed: 1, suction: 1, capacity: 1 });
     let marsUnlocked = Boolean(sdk.loadData('gc_mars_unlocked', false));
@@ -60,6 +62,18 @@ async function bootstrap() {
         if (currentMode === 'earth') return earthScene;
         if (currentMode === 'mars') return marsScene;
         return null;
+    }
+
+    function saveAllProgress() {
+        sdk.saveData('gc_money', playerState.money);
+        sdk.saveData('gc_upgrades', savedUpgrades);
+        sdk.saveData('gc_mars_unlocked', marsUnlocked);
+        if (earthScene.worldDirty || earthScene.cargoItems.length > 0) {
+            earthScene.saveWorldState();
+        }
+        if (marsScene.worldDirty || marsScene.cargoItems.length > 0) {
+            marsScene.saveWorldState();
+        }
     }
 
     function updateHUD(saveMoney = false) {
@@ -120,6 +134,7 @@ async function bootstrap() {
 
     function switchMode(mode) {
         currentMode = mode;
+        sdk.clearContext();
 
         if (mode === 'hub') {
             activeScene = hubScene;
@@ -156,10 +171,12 @@ async function bootstrap() {
         const planetScene = getActivePlanetScene();
         if (planetScene) planetScene.releaseCargoToWorld(playerState);
         switchMode('hub');
+        saveAllProgress();
     });
 
     document.addEventListener('visibilitychange', () => {
         if (document.hidden) {
+            saveAllProgress();
             sdk.gameplayStop();
         } else {
             sdk.gameplayStart();
@@ -167,16 +184,8 @@ async function bootstrap() {
     });
 
     window.addEventListener('pagehide', () => {
+        saveAllProgress();
         sdk.gameplayStop();
-        sdk.saveData('gc_money', playerState.money);
-        sdk.saveData('gc_upgrades', savedUpgrades);
-        sdk.saveData('gc_mars_unlocked', marsUnlocked);
-        if (earthScene.worldDirty || earthScene.cargoItems.length > 0) {
-            earthScene.saveWorldState();
-        }
-        if (marsScene.worldDirty || marsScene.cargoItems.length > 0) {
-            marsScene.saveWorldState();
-        }
     });
 
     const keys = {};
@@ -202,7 +211,7 @@ async function bootstrap() {
         stickVec.x = 0;
         stickVec.y = 0;
 
-        if (e.pointerType === 'touch') {
+        if (isMobileDevice && e.pointerType === 'touch') {
             joystickBase.style.left = `${e.clientX}px`;
             joystickBase.style.top = `${e.clientY}px`;
             joystickKnob.style.transform = 'translate(0px, 0px)';
@@ -219,7 +228,7 @@ async function bootstrap() {
         if (dist < 6) {
             stickVec.x = 0;
             stickVec.y = 0;
-            if (e.pointerType === 'touch') {
+            if (isMobileDevice && e.pointerType === 'touch') {
                 joystickKnob.style.transform = 'translate(0px, 0px)';
             }
             return;
@@ -233,7 +242,7 @@ async function bootstrap() {
         stickVec.x = nx * strength;
         stickVec.y = ny * strength;
 
-        if (e.pointerType === 'touch') {
+        if (isMobileDevice && e.pointerType === 'touch') {
             joystickKnob.style.transform = `translate(${nx * clampedDist}px, ${ny * clampedDist}px)`;
         }
     });
