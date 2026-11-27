@@ -1,18 +1,40 @@
 import * as THREE from 'three';
 import { playPopSound } from '../core/audio.js';
 
+export const TOOLS_CONFIG = [
+    {
+        id: '4way_suction',
+        title: '4-WAY SUCTION',
+        cost: 10000,
+        x: 18.5,
+        z: -8.5,
+        accent: 0xc084fc
+    }
+    // Pour ajouter un futur outil aligné à droite :
+    // {
+    //     id: 'magnet_beam',
+    //     title: 'MAGNET BEAM',
+    //     cost: 35000,
+    //     x: 18.5,
+    //     z: 0.5,
+    //     accent: 0x38bdf8
+    // }
+];
+
 export class SpaceHubScene {
-    constructor(vehicle, onEnterLevel, onProgressChanged, onUnlockMars) {
+    constructor(vehicle, onEnterLevel, onProgressChanged, onUnlockMars, onToolsChanged) {
         this.scene = new THREE.Scene();
         this.scene.background = new THREE.Color(0x03050c);
         this.vehicle = vehicle;
         this.onEnterLevel = onEnterLevel;
         this.onProgressChanged = onProgressChanged;
         this.onUnlockMars = onUnlockMars;
+        this.onToolsChanged = onToolsChanged;
 
         this.platformHalfSize = 27;
         this.portals = [];
         this.upgradeSpots = [];
+        this.toolSpots = [];
         this.flyingCash = [];
         this.beacons = [];
         this.stars = null;
@@ -22,11 +44,17 @@ export class SpaceHubScene {
         this.marsUnlockCost = 10000;
         this.marsHoldTimer = 0;
 
+        this.toolsState = {
+            owned: {},
+            equipped: null
+        };
+
         this.setupLights();
         this.setupUniverseAround();
         this.setupSpaceshipDeck();
         this.setupNorthPortals();
         this.setupLeftUpgradeSpots();
+        this.setupRightToolSpots();
     }
 
     setupLights() {
@@ -39,6 +67,10 @@ export class SpaceHubScene {
         const leftLight = new THREE.PointLight(0x38bdf8, 2.2, 42);
         leftLight.position.set(-16, 7, 0);
         this.scene.add(leftLight);
+
+        const rightLight = new THREE.PointLight(0xc084fc, 2.2, 42);
+        rightLight.position.set(16, 7, 0);
+        this.scene.add(rightLight);
 
         const northLight = new THREE.PointLight(0x34d399, 1.8, 38);
         northLight.position.set(0, 7, -16);
@@ -234,6 +266,58 @@ export class SpaceHubScene {
         }
 
         spot.labelSprite.material.map.needsUpdate = true;
+    }
+
+    updateToolSpotLabel(spot, playerMoney) {
+        const owned = Boolean(this.toolsState.owned[spot.id]);
+        const equipped = this.toolsState.equipped === spot.id;
+        const canAfford = !owned && playerMoney >= spot.cost;
+
+        const canvas = spot.labelSprite.material.map.image;
+        const ctx = canvas.getContext('2d');
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+        ctx.fillStyle = 'rgba(10, 15, 30, 0.88)';
+        ctx.beginPath();
+        ctx.roundRect(24, 8, canvas.width - 48, canvas.height - 16, 20);
+        ctx.fill();
+
+        ctx.strokeStyle = equipped ? '#2ecc71' : owned ? '#facc15' : canAfford ? '#c084fc' : 'rgba(255,255,255,0.18)';
+        ctx.lineWidth = 4;
+        ctx.stroke();
+
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 30px Segoe UI, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(spot.title, canvas.width / 2, 46);
+
+        if (equipped) {
+            ctx.fillStyle = '#2ecc71';
+            ctx.font = 'bold 32px Segoe UI, sans-serif';
+            ctx.fillText('EQUIPPED', canvas.width / 2, 92);
+        } else if (owned) {
+            ctx.fillStyle = '#facc15';
+            ctx.font = 'bold 30px Segoe UI, sans-serif';
+            ctx.fillText('STEP TO EQUIP', canvas.width / 2, 92);
+        } else {
+            ctx.fillStyle = canAfford ? '#2ecc71' : '#f87171';
+            ctx.font = 'bold 32px Segoe UI, sans-serif';
+            ctx.fillText(`$${spot.cost.toLocaleString()}`, canvas.width / 2, 92);
+        }
+
+        spot.labelSprite.material.map.needsUpdate = true;
+    }
+
+    refreshAllLabels(playerMoney) {
+        for (const s of this.upgradeSpots) {
+            this.updateSpotLabel(s, playerMoney);
+        }
+        for (const t of this.toolSpots) {
+            this.updateToolSpotLabel(t, playerMoney);
+        }
+        for (const portal of this.portals) {
+            this.updatePortalVisuals(portal, playerMoney);
+        }
     }
 
     drawPortalCard(portal, titleText, subText, borderColor, subColor) {
@@ -470,6 +554,65 @@ export class SpaceHubScene {
         return propGroup;
     }
 
+    createToolProp(toolId) {
+        const propGroup = new THREE.Group();
+
+        if (toolId === '4way_suction') {
+            const hub = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.45, 0.55, 0.6, 16),
+                new THREE.MeshStandardMaterial({
+                    color: 0x1e293b,
+                    metalness: 0.8,
+                    roughness: 0.25
+                })
+            );
+            hub.position.y = 1.9;
+            propGroup.add(hub);
+
+            const armMat = new THREE.MeshStandardMaterial({
+                color: 0xc084fc,
+                emissive: 0x7e22ce,
+                emissiveIntensity: 0.55,
+                metalness: 0.6,
+                roughness: 0.2
+            });
+
+            const dirs = [
+                [0, -0.75],
+                [0, 0.75],
+                [-0.75, 0],
+                [0.75, 0]
+            ];
+            for (const [dx, dz] of dirs) {
+                const arm = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.35, 0.65), armMat);
+                arm.position.set(dx, 1.9, dz);
+                if (dx !== 0) arm.rotation.y = Math.PI / 2;
+                propGroup.add(arm);
+            }
+
+            const ring = new THREE.Mesh(
+                new THREE.TorusGeometry(1.05, 0.06, 10, 32),
+                new THREE.MeshBasicMaterial({ color: 0x38bdf8 })
+            );
+            ring.rotation.x = Math.PI / 2;
+            ring.position.y = 1.9;
+            propGroup.add(ring);
+        } else {
+            const core = new THREE.Mesh(
+                new THREE.OctahedronGeometry(0.65, 0),
+                new THREE.MeshStandardMaterial({
+                    color: 0x38bdf8,
+                    emissive: 0x0284c7,
+                    emissiveIntensity: 0.6
+                })
+            );
+            core.position.y = 1.9;
+            propGroup.add(core);
+        }
+
+        return propGroup;
+    }
+
     setupLeftUpgradeSpots() {
         const configs = [
             {
@@ -483,7 +626,7 @@ export class SpaceHubScene {
             },
             {
                 key: 'suction',
-                title: 'SUCTION ZONE',
+                title: 'SUCTION POWER',
                 x: -18.5,
                 z: 0.5,
                 accent: 0xa855f7,
@@ -555,9 +698,63 @@ export class SpaceHubScene {
         });
     }
 
+    setupRightToolSpots() {
+        const spotRadius = 2.65;
+
+        TOOLS_CONFIG.forEach((cfg) => {
+            const group = new THREE.Group();
+            group.position.set(cfg.x, 0.08, cfg.z);
+
+            const baseDisk = new THREE.Mesh(
+                new THREE.CylinderGeometry(spotRadius, spotRadius + 0.22, 0.16, 40),
+                new THREE.MeshStandardMaterial({ color: 0x0f172a, metalness: 0.7, roughness: 0.3 })
+            );
+            baseDisk.position.y = 0.08;
+            group.add(baseDisk);
+
+            const accentRim = new THREE.Mesh(
+                new THREE.RingGeometry(spotRadius - 0.12, spotRadius + 0.04, 40),
+                new THREE.MeshBasicMaterial({ color: cfg.accent, side: THREE.DoubleSide })
+            );
+            accentRim.rotation.x = -Math.PI / 2;
+            accentRim.position.y = 0.17;
+            group.add(accentRim);
+
+            const progressArc = new THREE.Mesh(
+                new THREE.RingGeometry(spotRadius - 0.45, spotRadius - 0.14, 40, 1, 0, 0.01),
+                new THREE.MeshBasicMaterial({ color: 0x2ecc71, side: THREE.DoubleSide })
+            );
+            progressArc.rotation.x = -Math.PI / 2;
+            progressArc.position.y = 0.18;
+            progressArc.visible = false;
+            group.add(progressArc);
+
+            const prop = this.createToolProp(cfg.id);
+            prop.position.set(0, 0, 0);
+            group.add(prop);
+
+            const labelSprite = this.makeLabelSprite(`${cfg.title}\n$${cfg.cost}`, '#ffffff', 512, 128);
+            labelSprite.position.set(0, 3.85, 0);
+            labelSprite.scale.set(6.5, 1.65, 1);
+            group.add(labelSprite);
+
+            this.scene.add(group);
+
+            this.toolSpots.push({
+                ...cfg,
+                radius: spotRadius,
+                holdTimer: 0,
+                wasInside: false,
+                progressArc,
+                prop,
+                labelSprite
+            });
+        });
+    }
+
     resetSpotProgress(spot) {
         spot.holdTimer = 0;
-        spot.streakCount = 0;
+        if ('streakCount' in spot) spot.streakCount = 0;
         spot.progressArc.visible = false;
     }
 
@@ -605,10 +802,16 @@ export class SpaceHubScene {
 
         playerState.speed = 18 * Math.pow(30 / 18, speedT);
         playerState.suctionRadius = 6 * Math.pow(12 / 6, suctionT);
+        playerState.suctionForce = 55 * Math.pow(135 / 55, suctionT);
         playerState.maxCargo = Math.round(150 * Math.pow(1000 / 150, capacityT));
     }
 
-    enter(playerState, savedUpgrades = null, marsUnlocked = false) {
+    applyToolState(playerState) {
+        playerState.equippedTool = this.toolsState.equipped;
+        this.vehicle.setEquippedTool(this.toolsState.equipped);
+    }
+
+    enter(playerState, savedUpgrades = null, marsUnlocked = false, savedTools = null) {
         this.marsUnlocked = Boolean(marsUnlocked);
         this.marsHoldTimer = 0;
 
@@ -621,7 +824,14 @@ export class SpaceHubScene {
                 }
             }
         }
+
+        if (savedTools) {
+            this.toolsState.owned = { ...(savedTools.owned || {}) };
+            this.toolsState.equipped = savedTools.equipped || null;
+        }
+
         this.applyUpgradeStats(playerState);
+        this.applyToolState(playerState);
 
         playerState.pos.set(0, 0.08, 7);
         playerState.vel.set(0, 0, 0);
@@ -632,12 +842,15 @@ export class SpaceHubScene {
 
         for (const spot of this.upgradeSpots) {
             this.resetSpotProgress(spot);
-            this.updateSpotLabel(spot, playerState.money);
+        }
+        for (const spot of this.toolSpots) {
+            this.resetSpotProgress(spot);
+            spot.wasInside = false;
         }
         for (const p of this.portals) {
             this.setPortalProgressArc(p, 0);
-            this.updatePortalVisuals(p, playerState.money);
         }
+        this.refreshAllLabels(playerState.money);
     }
 
     getUpgradesMap() {
@@ -646,6 +859,13 @@ export class SpaceHubScene {
             map[spot.key] = spot.level;
         }
         return map;
+    }
+
+    getToolsState() {
+        return {
+            owned: { ...this.toolsState.owned },
+            equipped: this.toolsState.equipped
+        };
     }
 
     getRequiredHoldDuration(streakCount) {
@@ -696,12 +916,7 @@ export class SpaceHubScene {
                         }
 
                         if (this.onUnlockMars) this.onUnlockMars();
-                        for (const s of this.upgradeSpots) {
-                            this.updateSpotLabel(s, playerState.money);
-                        }
-                        for (const portal of this.portals) {
-                            this.updatePortalVisuals(portal, playerState.money);
-                        }
+                        this.refreshAllLabels(playerState.money);
                     }
                 } else {
                     if (this.marsHoldTimer > 0 || p.progressArc?.visible) {
@@ -718,6 +933,7 @@ export class SpaceHubScene {
             }
         }
 
+        // Spots d'améliorations à gauche
         for (const spot of this.upgradeSpots) {
             spot.prop.rotation.y += dt * 1.6;
             spot.prop.position.y = Math.sin(this.elapsed * 3 + spot.z) * 0.14;
@@ -746,12 +962,7 @@ export class SpaceHubScene {
                         this.spawnFlyingCash(startPos, targetPos);
                     }
 
-                    for (const s of this.upgradeSpots) {
-                        this.updateSpotLabel(s, playerState.money);
-                    }
-                    for (const portal of this.portals) {
-                        this.updatePortalVisuals(portal, playerState.money);
-                    }
+                    this.refreshAllLabels(playerState.money);
                     this.onProgressChanged(this.getUpgradesMap());
 
                     if (this.isSpotMaxed(spot) || playerState.money < spot.getCost(spot.level)) {
@@ -765,6 +976,59 @@ export class SpaceHubScene {
                     this.resetSpotProgress(spot);
                 }
             }
+        }
+
+        // Spots d'outils à droite
+        for (const spot of this.toolSpots) {
+            spot.prop.rotation.y += dt * 1.6;
+            spot.prop.position.y = Math.sin(this.elapsed * 3 + spot.z) * 0.14;
+
+            const dist = Math.hypot(playerState.pos.x - spot.x, playerState.pos.z - spot.z);
+            const inside = dist < spot.radius;
+            const owned = Boolean(this.toolsState.owned[spot.id]);
+            const equipped = this.toolsState.equipped === spot.id;
+
+            if (owned) {
+                if (inside && !spot.wasInside && !equipped) {
+                    this.toolsState.equipped = spot.id;
+                    this.applyToolState(playerState);
+                    playPopSound(1100, 0.07);
+                    this.refreshAllLabels(playerState.money);
+                    if (this.onToolsChanged) this.onToolsChanged(this.getToolsState());
+                }
+                if (spot.holdTimer > 0 || spot.progressArc.visible) {
+                    this.resetSpotProgress(spot);
+                }
+            } else if (inside && playerState.money >= spot.cost) {
+                const requiredTime = this.getRequiredHoldDuration(0);
+                spot.holdTimer += dt;
+                this.setSpotProgressArc(spot, spot.holdTimer / requiredTime);
+
+                if (spot.holdTimer >= requiredTime) {
+                    spot.holdTimer = 0;
+                    this.setSpotProgressArc(spot, 0);
+                    playerState.money -= spot.cost;
+                    this.toolsState.owned[spot.id] = true;
+                    this.toolsState.equipped = spot.id;
+                    this.applyToolState(playerState);
+                    playPopSound(1250, 0.09);
+
+                    const startPos = new THREE.Vector3(playerState.pos.x, 1.2, playerState.pos.z);
+                    const targetPos = new THREE.Vector3(spot.x, 1.3, spot.z);
+                    for (let b = 0; b < 6; b++) {
+                        this.spawnFlyingCash(startPos, targetPos);
+                    }
+
+                    this.refreshAllLabels(playerState.money);
+                    if (this.onToolsChanged) this.onToolsChanged(this.getToolsState());
+                }
+            } else {
+                if (spot.holdTimer > 0 || spot.progressArc.visible) {
+                    this.resetSpotProgress(spot);
+                }
+            }
+
+            spot.wasInside = inside;
         }
 
         for (let i = this.flyingCash.length - 1; i >= 0; i--) {

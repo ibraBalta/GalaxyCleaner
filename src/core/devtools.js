@@ -1,6 +1,7 @@
 export function setupDevTools({
                                   playerState,
                                   savedUpgrades,
+                                  savedTools,
                                   setMarsUnlocked,
                                   hubScene,
                                   earthScene,
@@ -97,12 +98,7 @@ export function setupDevTools({
         const currentMap = hubScene.getUpgradesMap();
         Object.assign(savedUpgrades, currentMap);
         hubScene.applyUpgradeStats(playerState);
-        for (const s of hubScene.upgradeSpots) {
-            hubScene.updateSpotLabel(s, playerState.money);
-        }
-        for (const p of hubScene.portals) {
-            hubScene.updatePortalVisuals(p, playerState.money);
-        }
+        hubScene.refreshAllLabels(playerState.money);
         sdk.saveData('gc_upgrades', currentMap);
         sdk.saveData('gc_money', playerState.money);
         updateHUD(false);
@@ -168,10 +164,12 @@ export function setupDevTools({
     });
 
     addBtn('RESET SAVE', '#dc2626', () => {
-        sdk.clearData(['gc_money', 'gc_upgrades', 'gc_mars_unlocked', 'gc_world_earth_v1', 'gc_world_mars_v1']);
+        sdk.clearData(['gc_money', 'gc_upgrades', 'gc_tools', 'gc_mars_unlocked', 'gc_world_earth_v1', 'gc_world_mars_v1']);
 
         playerState.money = 0;
         playerState.cargo = 0;
+        playerState.equippedTool = null;
+
         earthScene.cargoItems = [];
         earthScene.spawnItems(true);
         if (marsScene) {
@@ -183,6 +181,14 @@ export function setupDevTools({
         savedUpgrades.suction = 1;
         savedUpgrades.capacity = 1;
 
+        if (savedTools) {
+            savedTools.owned = {};
+            savedTools.equipped = null;
+        }
+        hubScene.toolsState.owned = {};
+        hubScene.toolsState.equipped = null;
+        hubScene.applyToolState(playerState);
+
         if (typeof setMarsUnlocked === 'function') {
             setMarsUnlocked(false);
         }
@@ -193,14 +199,15 @@ export function setupDevTools({
             spot.level = 1;
             hubScene.resetSpotProgress(spot);
         }
+        for (const spot of hubScene.toolSpots) {
+            spot.wasInside = false;
+            hubScene.resetSpotProgress(spot);
+        }
 
         hubScene.applyUpgradeStats(playerState);
-        for (const s of hubScene.upgradeSpots) {
-            hubScene.updateSpotLabel(s, 0);
-        }
+        hubScene.refreshAllLabels(0);
         for (const p of hubScene.portals) {
             hubScene.setPortalProgressArc(p, 0);
-            hubScene.updatePortalVisuals(p, 0);
         }
 
         switchMode('hub');

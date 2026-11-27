@@ -535,6 +535,7 @@ export class PlanetLevelScene {
         playerState.pos.set(this.basePos.x + 1.8, 0, this.basePos.z + 1.8);
         playerState.vel.set(0, 0, 0);
         playerState.rotation = -Math.PI * 0.75;
+        this.vehicle.setEquippedTool(playerState.equippedTool);
         this.vehicle.setSuctionRadius(playerState.suctionRadius);
         this.vehicle.group.position.copy(playerState.pos);
         this.vehicle.group.rotation.y = playerState.rotation;
@@ -664,6 +665,12 @@ export class PlanetLevelScene {
         const colRadSq = playerState.collectRadius * playerState.collectRadius;
         const itemLimit = this.arenaHalfSize - 0.7;
 
+        // Direction avant du véhicule (-Z en espace local -> (-sin(rot), -cos(rot)))
+        const is4WaySuction = playerState.equippedTool === '4way_suction';
+        const fwdX = -Math.sin(playerState.rotation);
+        const fwdZ = -Math.cos(playerState.rotation);
+        const minFrontDot = Math.cos((Math.PI * 0.72) * 0.5); // correspond à l'arc visuel frontal
+
         let hudDirty = false;
         let collectedThisUpdate = false;
 
@@ -733,7 +740,21 @@ export class PlanetLevelScene {
                     vy += Math.min(4.5, impactSpeed * 0.22);
                 }
 
+                let inSuctionZone = false;
+                let dist = 0;
+
                 if (distSq < sucRadSq && playerState.cargo < playerState.maxCargo) {
+                    dist = Math.sqrt(distSq) || 0.001;
+                    if (is4WaySuction) {
+                        inSuctionZone = true;
+                    } else {
+                        // Vecteur du véhicule vers l'item = (-dx / dist, -dz / dist)
+                        const dot = ((-dx) * fwdX + (-dz) * fwdZ) / dist;
+                        inSuctionZone = dot >= minFrontDot || distSq < colRadSq;
+                    }
+                }
+
+                if (inSuctionZone) {
                     if (distSq < colRadSq && y < 1.8) {
                         this.active[i] = 0;
                         playerState.cargo++;
@@ -754,7 +775,6 @@ export class PlanetLevelScene {
                         continue;
                     }
 
-                    const dist = Math.sqrt(distSq) || 0.001;
                     const factor = 1 - dist / playerState.suctionRadius;
                     const pull = factor * factor * playerState.suctionForce;
                     vx += (dx / dist) * pull * dt;
