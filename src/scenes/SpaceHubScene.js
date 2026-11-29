@@ -46,8 +46,8 @@ export class SpaceHubScene {
     }
 
     setupEnvironment() {
-        this.scene.add(new THREE.AmbientLight(0xdbeafe, 0.85));
-        const dir = new THREE.DirectionalLight(0xe0f2fe, 1.35);
+        this.scene.add(new THREE.AmbientLight(0xdbeafe, 0.95));
+        const dir = new THREE.DirectionalLight(0xe0f2fe, 1.45);
         dir.position.set(20, 38, 22);
         this.scene.add(dir);
 
@@ -55,7 +55,7 @@ export class SpaceHubScene {
             [0x38bdf8, 2.2, 46, -18, 7, 0],
             [0xc084fc, 2.2, 46, 21, 7, -2],
             [0x34d399, 1.8, 38, 0, 7, -18],
-            [0x93c5fd, 1.4, 35, 0, 9, 4]
+            [0x93c5fd, 1.5, 35, 0, 9, 4]
         ]) {
             const pt = new THREE.PointLight(col, int, dist);
             pt.position.set(x, y, z);
@@ -95,20 +95,26 @@ export class SpaceHubScene {
         this.galaxy = makeStars(1800, 0, 0, 0.75, 0.85, true);
 
         const size = this.platformHalfSize * 2;
-        const hull = new THREE.Mesh(new THREE.BoxGeometry(size, 1.1, size), new THREE.MeshStandardMaterial({ color: 0x162033, roughness: 0.38, metalness: 0.65 }));
+        const hull = new THREE.Mesh(
+            new THREE.BoxGeometry(size, 1.1, size),
+            new THREE.MeshStandardMaterial({ color: 0x27364f, roughness: 0.42, metalness: 0.55 })
+        );
         hull.position.y = -0.55;
         this.scene.add(hull);
 
-        const deck = new THREE.Mesh(new THREE.BoxGeometry(size - 5, 0.08, size - 5), new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.45, metalness: 0.5 }));
+        const deck = new THREE.Mesh(
+            new THREE.BoxGeometry(size - 5, 0.08, size - 5),
+            new THREE.MeshStandardMaterial({ color: 0x334663, roughness: 0.48, metalness: 0.42 })
+        );
         deck.position.y = 0.04;
         this.scene.add(deck);
 
-        const spawnPad = new THREE.Mesh(new THREE.RingGeometry(2.6, 2.95, 48), new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.45, side: THREE.DoubleSide }));
+        const spawnPad = new THREE.Mesh(new THREE.RingGeometry(2.6, 2.95, 48), new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.55, side: THREE.DoubleSide }));
         spawnPad.rotation.x = -Math.PI / 2;
         spawnPad.position.set(0, 0.09, 7);
         this.scene.add(spawnPad);
 
-        const railMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.8, roughness: 0.25 });
+        const railMat = new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.75, roughness: 0.28 });
         const neonMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
         const t = 0.65, h = 0.45, p = this.platformHalfSize - t / 2;
         for (const [w, d, x, z] of [[size, t, 0, -p], [size, t, 0, p], [t, size, -p, 0], [t, size, p, 0]]) {
@@ -184,6 +190,7 @@ export class SpaceHubScene {
     setupStations() {
         const speedStation = createPadStation({ x: -20.5, z: -4.0, radius: 2.65, accent: 0xfacc15, labelScale: [6.5, 1.65] });
         const speedProp = createSpeedProp();
+        speedProp.position.y = 1.15;
         speedStation.group.add(speedProp);
         this.scene.add(speedStation.group);
 
@@ -206,6 +213,7 @@ export class SpaceHubScene {
         for (const cfg of TOOLS_CONFIG) {
             const toolSt = createPadStation({ x: cfg.x, z: cfg.z, radius: 2.55, accent: cfg.accent });
             const toolProp = createToolProp(cfg.id);
+            toolProp.position.y = 1.15;
             toolSt.group.add(toolProp);
             this.scene.add(toolSt.group);
             this.toolSpots.push({ ...cfg, radius: 2.55, holdTimer: 0, wasInside: false, progressArc: toolSt.progressArc, prop: toolProp, labelSprite: toolSt.labelSprite });
@@ -219,6 +227,7 @@ export class SpaceHubScene {
 
             const upgSt = createPadStation({ x: cfg.upgradeX, z: cfg.upgradeZ, radius: 2.15, accent: cfg.accent, labelY: 3.35, labelScale: [5.6, 1.4] });
             const upgProp = createUpgradeArrowProp(cfg.accent);
+            upgProp.position.y = 1.15;
             upgSt.group.add(upgProp);
             this.scene.add(upgSt.group);
             this.toolUpgradeSpots.push({
@@ -455,13 +464,13 @@ export class SpaceHubScene {
 
         for (const s of this.upgradeSpots) {
             s.prop.rotation.y += dt * 1.6;
-            s.prop.position.y = Math.sin(this.elapsed * 3 + s.z) * 0.14;
+            s.prop.position.y = 1.15 + Math.sin(this.elapsed * 3 + s.z) * 0.14;
             this.processLevelSpot(s, dt, playerState, true, () => s.level, (v) => { s.level = v; }, () => this.onProgressChanged(this.getUpgradesMap()));
         }
 
         for (const s of this.toolSpots) {
             s.prop.rotation.y += dt * 1.6;
-            s.prop.position.y = Math.sin(this.elapsed * 3 + s.z) * 0.14;
+            s.prop.position.y = 1.15 + Math.sin(this.elapsed * 3 + s.z) * 0.14;
             const inside = Math.hypot(playerState.pos.x - s.x, playerState.pos.z - s.z) < s.radius;
             const owned = Boolean(this.toolsState.owned[s.id]);
 
@@ -497,7 +506,7 @@ export class SpaceHubScene {
 
         for (const u of this.toolUpgradeSpots) {
             u.prop.rotation.y += dt * 1.8;
-            u.prop.position.y = Math.sin(this.elapsed * 3.4 + u.z) * 0.12;
+            u.prop.position.y = 1.15 + Math.sin(this.elapsed * 3.4 + u.z) * 0.14;
             this.processLevelSpot(
                 u,
                 dt,

@@ -50,17 +50,3 @@ canvas {
 #val-gold {
     color: #fbbf24;
 }
-
-#controls-hint {
-    position: absolute;
-    bottom: 16px;
-    left: 50%;
-    transform: translateX(-50%);
-    background: rgba(15, 23, 42, 0.7);
-    color: #cbd5e1;
-    padding: 6px 14px;
-    border-radius: 20px;
-    font-size: 13px;
-    font-weight: 600;
-    pointer-events: none;
-}

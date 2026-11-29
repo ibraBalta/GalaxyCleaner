@@ -6,6 +6,8 @@ import { SpaceHubScene } from './scenes/SpaceHubScene.js';
 import { EarthLevelScene } from './scenes/EarthLevelScene.js';
 import { MarsLevelScene } from './scenes/MarsLevelScene.js';
 
+const HUB_HINT_TEXT = 'WASD / ZQSD / Arrows or Drag to drive • Enter a planet portal to play';
+
 async function bootstrap() {
     await sdk.init();
 
@@ -163,7 +165,7 @@ async function bootstrap() {
             elCargoBox.classList.add('hidden');
             elRemainingBox.classList.add('hidden');
             btnHub.classList.add('hidden');
-            hint.textContent = 'LEFT: Speed upgrade • RIGHT: Tools & tool upgrades • NORTH: Planet portals';
+            hint.textContent = HUB_HINT_TEXT;
             sdk.setContext({ zone: 'space_hub' });
         } else if (mode === 'earth') {
             activeScene = earthScene;
@@ -173,7 +175,7 @@ async function bootstrap() {
             elRemainingBox.classList.remove('hidden');
             btnHub.classList.remove('hidden');
             hint.textContent = playerState.equippedTool === 'twin_fork'
-                ? 'Push ores with the Twin Fork toward the SPACESHIP ZONE to sell'
+                ? 'Push ores toward the SPACESHIP ZONE to sell'
                 : 'Vacuum items and return to the SPACESHIP ZONE to sell';
             sdk.setContext({ zone: 'level_1_earth' });
         } else if (mode === 'mars') {
@@ -183,7 +185,9 @@ async function bootstrap() {
             elCargoBox.classList.remove('hidden');
             elRemainingBox.classList.remove('hidden');
             btnHub.classList.remove('hidden');
-            hint.textContent = 'Use DUST GEYSERS to lift ores • Return to BASE to sell';
+            hint.textContent = playerState.equippedTool === 'twin_fork'
+                ? 'Push ores toward the SPACESHIP ZONE to sell'
+                : 'Vacuum items and return to the SPACESHIP ZONE to sell';
             sdk.setContext({ zone: 'level_2_mars' });
         }
         updateHUD(false);
