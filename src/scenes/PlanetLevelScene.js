@@ -80,7 +80,11 @@ export class PlanetLevelScene {
             metalness: config.metalness ?? 0.78,
             roughness: config.roughness ?? 0.22,
             geometry: config.geometry || new THREE.DodecahedronGeometry(0.32, 0),
-            pileCount: config.pileCount ?? 24
+            pileCount: config.pileCount ?? 24,
+            spawnLayout: config.spawnLayout || 'piles',
+            rowCount: config.rowCount ?? 18,
+            rowSpread: config.rowSpread ?? 0.45,
+            rowHeight: config.rowHeight ?? 0.85
         };
 
         this.sellAccumulator = 0;
@@ -400,6 +404,58 @@ export class PlanetLevelScene {
         sdk.clearData([this.saveKey]);
     }
 
+    generateItemLayoutPos(i, rand, limit, piles) {
+        if (this.itemConfig.spawnLayout === 'rows') {
+            const rows = Math.max(2, this.itemConfig.rowCount);
+            const spread = this.itemConfig.rowSpread;
+            const maxH = this.itemConfig.rowHeight;
+            const span = limit * 2;
+            const step = span / rows;
+
+            const rowIdx = i % rows;
+            const baseRowX = -limit + step * (rowIdx + 0.5);
+            const offsetNorm = rand() * 2 - 1;
+            const x = Math.max(-limit, Math.min(limit, baseRowX + offsetNorm * spread));
+            const z = (rand() * 2 - 1) * limit;
+            const ridgeY = (1 - Math.abs(offsetNorm)) * maxH + rand() * 0.25;
+
+            if (Math.hypot(x - this.basePos.x, z - this.basePos.z) >= this.safeShipDistance) {
+                return { x, z, yOffset: ridgeY };
+            }
+
+            // Si le point tombe dans la zone de sécurité du vaisseau, on le replace sur une ligne hors zone
+            for (let attempt = 0; attempt < 25; attempt++) {
+                const altRow = Math.floor(rand() * rows);
+                const altOff = rand() * 2 - 1;
+                const ax = Math.max(-limit, Math.min(limit, -limit + step * (altRow + 0.5) + altOff * spread));
+                const az = (rand() * 2 - 1) * limit;
+                if (Math.hypot(ax - this.basePos.x, az - this.basePos.z) >= this.safeShipDistance) {
+                    return { x: ax, z: az, yOffset: (1 - Math.abs(altOff)) * maxH + rand() * 0.25 };
+                }
+            }
+
+            const safePos = this.getSafeRandomPosition(rand, limit);
+            return { x: safePos.x, z: safePos.z, yOffset: rand() * 0.4 };
+        }
+
+        const pile = piles[i % piles.length];
+        const angle = rand() * Math.PI * 2;
+        const rNorm = Math.pow(rand(), 0.65);
+        const dist = rNorm * pile.radius;
+
+        let x = Math.max(-limit, Math.min(limit, pile.x + Math.cos(angle) * dist));
+        let z = Math.max(-limit, Math.min(limit, pile.z + Math.sin(angle) * dist));
+
+        if (Math.hypot(x - this.basePos.x, z - this.basePos.z) < this.safeShipDistance) {
+            const safePos = this.getSafeRandomPosition(rand, limit);
+            x = safePos.x;
+            z = safePos.z;
+        }
+
+        const coneY = (1 - rNorm) * pile.height + rand() * 0.6;
+        return { x, z, yOffset: coneY };
+    }
+
     spawnItems(forceFresh = false) {
         const count = this.itemConfig.count;
         const rand = createSeededRandom(this.itemConfig.seed);
@@ -423,19 +479,21 @@ export class PlanetLevelScene {
 
         const limit = this.arenaHalfSize - 1.2;
         const piles = [];
-        for (let p = 0; p < this.itemConfig.pileCount; p++) {
-            const pileRadius = 4.5 + rand() * 3.0;
-            let px, pz;
-            let attempts = 0;
-            do {
-                px = (rand() - 0.5) * (this.arenaHalfSize * 1.7);
-                pz = (rand() - 0.5) * (this.arenaHalfSize * 1.7);
-                attempts++;
-            } while (
-                Math.hypot(px - this.basePos.x, pz - this.basePos.z) < this.safeShipDistance + pileRadius &&
-                attempts < 60
-                );
-            piles.push({ x: px, z: pz, radius: pileRadius, height: 2.2 + rand() * 1.5 });
+        if (this.itemConfig.spawnLayout !== 'rows') {
+            for (let p = 0; p < this.itemConfig.pileCount; p++) {
+                const pileRadius = 4.5 + rand() * 3.0;
+                let px, pz;
+                let attempts = 0;
+                do {
+                    px = (rand() - 0.5) * (this.arenaHalfSize * 1.7);
+                    pz = (rand() - 0.5) * (this.arenaHalfSize * 1.7);
+                    attempts++;
+                } while (
+                    Math.hypot(px - this.basePos.x, pz - this.basePos.z) < this.safeShipDistance + pileRadius &&
+                    attempts < 60
+                    );
+                piles.push({ x: px, z: pz, radius: pileRadius, height: 2.2 + rand() * 1.5 });
+            }
         }
 
         let activeCount = 0;
@@ -448,21 +506,7 @@ export class PlanetLevelScene {
             tmpColor.setHex(type.color);
             this.instancedItems.setColorAt(i, tmpColor);
 
-            const pile = piles[i % piles.length];
-            const angle = rand() * Math.PI * 2;
-            const rNorm = Math.pow(rand(), 0.65);
-            const dist = rNorm * pile.radius;
-
-            let x = Math.max(-limit, Math.min(limit, pile.x + Math.cos(angle) * dist));
-            let z = Math.max(-limit, Math.min(limit, pile.z + Math.sin(angle) * dist));
-
-            if (Math.hypot(x - this.basePos.x, z - this.basePos.z) < this.safeShipDistance) {
-                const safePos = this.getSafeRandomPosition(rand, limit);
-                x = safePos.x;
-                z = safePos.z;
-            }
-
-            const coneY = (1 - rNorm) * pile.height + rand() * 0.6;
+            const { x, z, yOffset } = this.generateItemLayoutPos(i, rand, limit, piles);
 
             const baseScale = 0.78 + rand() * 0.45;
             this.scaleX[i] = baseScale * (0.85 + rand() * 0.3);
@@ -471,7 +515,7 @@ export class PlanetLevelScene {
             this.radiusArr[i] = 0.27 * baseScale;
 
             this.posX[i] = x;
-            this.posY[i] = this.radiusArr[i] + coneY;
+            this.posY[i] = this.radiusArr[i] + yOffset;
             this.posZ[i] = z;
             this.velX[i] = 0;
             this.velY[i] = 0;
@@ -665,11 +709,10 @@ export class PlanetLevelScene {
         const colRadSq = playerState.collectRadius * playerState.collectRadius;
         const itemLimit = this.arenaHalfSize - 0.7;
 
-        // Direction avant du véhicule (-Z en espace local -> (-sin(rot), -cos(rot)))
         const is4WaySuction = playerState.equippedTool === '4way_suction';
         const fwdX = -Math.sin(playerState.rotation);
         const fwdZ = -Math.cos(playerState.rotation);
-        const minFrontDot = Math.cos((Math.PI * 0.72) * 0.5); // correspond à l'arc visuel frontal
+        const minFrontDot = Math.cos((Math.PI * 0.72) * 0.5);
 
         let hudDirty = false;
         let collectedThisUpdate = false;
@@ -748,7 +791,6 @@ export class PlanetLevelScene {
                     if (is4WaySuction) {
                         inSuctionZone = true;
                     } else {
-                        // Vecteur du véhicule vers l'item = (-dx / dist, -dz / dist)
                         const dot = ((-dx) * fwdX + (-dz) * fwdZ) / dist;
                         inSuctionZone = dot >= minFrontDot || distSq < colRadSq;
                     }

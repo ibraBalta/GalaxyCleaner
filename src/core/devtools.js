@@ -15,9 +15,10 @@ export function setupDevTools({
         window.location.hostname === '127.0.0.1' ||
         window.location.hostname === '';
 
+    if (!isLocal) return;
+
     const container = document.createElement('div');
     container.id = 'devtools-panel';
-    if (!isLocal) container.classList.add('hidden');
 
     Object.assign(container.style, {
         position: 'fixed',
@@ -94,6 +95,13 @@ export function setupDevTools({
         body.appendChild(btn);
     }
 
+    function getCurrentPlanetScene() {
+        const zoneTitle = document.getElementById('zone-title')?.textContent;
+        if (zoneTitle === 'WORLD 1: EARTH') return earthScene;
+        if (zoneTitle === 'WORLD 2: MARS') return marsScene;
+        return null;
+    }
+
     function syncHubAndSave() {
         const currentMap = hubScene.getUpgradesMap();
         Object.assign(savedUpgrades, currentMap);
@@ -131,9 +139,8 @@ export function setupDevTools({
     });
 
     addBtn('FILL CARGO', '#d97706', () => {
-        const targetScene = marsScene && marsScene.scene && document.getElementById('zone-title')?.textContent === 'WORLD 2: MARS'
-            ? marsScene
-            : earthScene;
+        const targetScene = getCurrentPlanetScene();
+        if (!targetScene) return;
 
         for (let i = 0; i < targetScene.itemConfig.count && playerState.cargo < playerState.maxCargo; i++) {
             if (targetScene.active[i]) {
@@ -151,6 +158,31 @@ export function setupDevTools({
                 targetScene.instancedItems.setMatrixAt(i, targetScene.dummy.matrix);
             }
         }
+        targetScene.instancedItems.instanceMatrix.needsUpdate = true;
+        targetScene.saveWorldState();
+        updateHUD(false);
+    });
+
+    addBtn('CLEAN WORLD', '#10b981', () => {
+        const targetScene = getCurrentPlanetScene();
+        if (!targetScene) return;
+
+        for (let i = 0; i < targetScene.itemConfig.count; i++) {
+            if (targetScene.active[i]) {
+                targetScene.active[i] = 0;
+                playerState.cargo++;
+                targetScene.cargoItems.push({
+                    idx: i,
+                    value: targetScene.valueArr[i],
+                    color: targetScene.colorHexArr[i]
+                });
+                targetScene.dummy.position.set(0, -100, 0);
+                targetScene.dummy.scale.set(0, 0, 0);
+                targetScene.dummy.updateMatrix();
+                targetScene.instancedItems.setMatrixAt(i, targetScene.dummy.matrix);
+            }
+        }
+        targetScene.remaining = 0;
         targetScene.instancedItems.instanceMatrix.needsUpdate = true;
         targetScene.saveWorldState();
         updateHUD(false);
