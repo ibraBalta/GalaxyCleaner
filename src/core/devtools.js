@@ -105,9 +105,16 @@ export function setupDevTools({
     function syncHubAndSave() {
         const currentMap = hubScene.getUpgradesMap();
         Object.assign(savedUpgrades, currentMap);
+        const currentTools = hubScene.getToolsState();
+        if (savedTools) {
+            savedTools.owned = { ...currentTools.owned };
+            savedTools.equipped = currentTools.equipped;
+            savedTools.levels = { ...currentTools.levels };
+        }
         hubScene.applyUpgradeStats(playerState);
         hubScene.refreshAllLabels(playerState.money);
         sdk.saveData('gc_upgrades', currentMap);
+        sdk.saveData('gc_tools', currentTools);
         sdk.saveData('gc_money', playerState.money);
         updateHUD(false);
     }
@@ -127,6 +134,12 @@ export function setupDevTools({
             const cap = spot.maxLevel || 10;
             spot.level = Math.min(cap, spot.level + 1);
         }
+        for (const uSpot of hubScene.toolUpgradeSpots) {
+            if (hubScene.toolsState.owned[uSpot.toolId]) {
+                const cur = hubScene.toolsState.levels[uSpot.toolId] || 1;
+                hubScene.toolsState.levels[uSpot.toolId] = Math.min(uSpot.maxLevel, cur + 1);
+            }
+        }
         syncHubAndSave();
     });
 
@@ -134,6 +147,12 @@ export function setupDevTools({
         for (const spot of hubScene.upgradeSpots) {
             const cap = spot.maxLevel || 10;
             spot.level = Math.min(cap, spot.level + 5);
+        }
+        for (const uSpot of hubScene.toolUpgradeSpots) {
+            if (hubScene.toolsState.owned[uSpot.toolId]) {
+                const cur = hubScene.toolsState.levels[uSpot.toolId] || 1;
+                hubScene.toolsState.levels[uSpot.toolId] = Math.min(uSpot.maxLevel, cur + 5);
+            }
         }
         syncHubAndSave();
     });
@@ -200,7 +219,7 @@ export function setupDevTools({
 
         playerState.money = 0;
         playerState.cargo = 0;
-        playerState.equippedTool = null;
+        playerState.equippedTool = 'basic_vac';
 
         earthScene.cargoItems = [];
         earthScene.spawnItems(true);
@@ -210,15 +229,17 @@ export function setupDevTools({
         }
 
         savedUpgrades.speed = 1;
-        savedUpgrades.suction = 1;
-        savedUpgrades.capacity = 1;
+        delete savedUpgrades.suction;
+        delete savedUpgrades.capacity;
 
         if (savedTools) {
-            savedTools.owned = {};
-            savedTools.equipped = null;
+            savedTools.owned = { basic_vac: true };
+            savedTools.equipped = 'basic_vac';
+            savedTools.levels = { basic_vac: 1, '4way_suction': 1 };
         }
-        hubScene.toolsState.owned = {};
-        hubScene.toolsState.equipped = null;
+        hubScene.toolsState.owned = { basic_vac: true };
+        hubScene.toolsState.equipped = 'basic_vac';
+        hubScene.toolsState.levels = { basic_vac: 1, '4way_suction': 1 };
         hubScene.applyToolState(playerState);
 
         if (typeof setMarsUnlocked === 'function') {
@@ -233,6 +254,9 @@ export function setupDevTools({
         }
         for (const spot of hubScene.toolSpots) {
             spot.wasInside = false;
+            hubScene.resetSpotProgress(spot);
+        }
+        for (const spot of hubScene.toolUpgradeSpots) {
             hubScene.resetSpotProgress(spot);
         }
 

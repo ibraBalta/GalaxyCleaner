@@ -12,8 +12,13 @@ async function bootstrap() {
     const isMobileDevice = sdk.isMobileOrTablet();
 
     const savedMoney = sdk.loadData('gc_money', 0);
-    const savedUpgrades = sdk.loadData('gc_upgrades', { speed: 1, suction: 1, capacity: 1 });
-    const savedTools = sdk.loadData('gc_tools', { owned: {}, equipped: null });
+    const savedUpgrades = sdk.loadData('gc_upgrades', { speed: 1 });
+    const rawSavedTools = sdk.loadData('gc_tools', null);
+    const savedTools = {
+        owned: { basic_vac: true, ...(rawSavedTools?.owned || {}) },
+        equipped: rawSavedTools?.equipped || 'basic_vac',
+        levels: { basic_vac: 1, '4way_suction': 1, ...(rawSavedTools?.levels || {}) }
+    };
     let marsUnlocked = Boolean(sdk.loadData('gc_mars_unlocked', false));
 
     const playerState = {
@@ -28,7 +33,7 @@ async function bootstrap() {
         cargo: 0,
         maxCargo: 150,
         money: savedMoney,
-        equippedTool: savedTools.equipped || null
+        equippedTool: savedTools.equipped
     };
 
     const camera = new THREE.PerspectiveCamera(55, window.innerWidth / window.innerHeight, 0.1, 300);
@@ -136,6 +141,7 @@ async function bootstrap() {
         (toolsMap) => {
             savedTools.owned = { ...toolsMap.owned };
             savedTools.equipped = toolsMap.equipped;
+            savedTools.levels = { ...toolsMap.levels };
             sdk.saveData('gc_tools', savedTools);
             sdk.saveData('gc_money', playerState.money);
             updateHUD(false);
@@ -153,7 +159,7 @@ async function bootstrap() {
             elCargoBox.classList.add('hidden');
             elRemainingBox.classList.add('hidden');
             btnHub.classList.add('hidden');
-            hint.textContent = 'LEFT pads: Upgrades • RIGHT pads: Tools • NORTH: Planet portals';
+            hint.textContent = 'LEFT: Speed upgrade • RIGHT: Tools & tool upgrades • NORTH: Planet portals';
             sdk.setContext({ zone: 'space_hub' });
         } else if (mode === 'earth') {
             activeScene = earthScene;

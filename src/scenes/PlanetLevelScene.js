@@ -1,48 +1,7 @@
 import * as THREE from 'three';
 import { playCollectSound, playSellSound } from '../core/audio.js';
 import { sdk } from '../core/sdk.js';
-
-function createSeededRandom(seed) {
-    let a = seed >>> 0;
-    return function () {
-        a |= 0;
-        a = (a + 0x6D2B79F5) | 0;
-        let t = Math.imul(a ^ (a >>> 15), 1 | a);
-        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-    };
-}
-
-function encodeBitset(activeArr) {
-    const byteLen = Math.ceil(activeArr.length / 8);
-    const bytes = new Uint8Array(byteLen);
-    for (let i = 0; i < activeArr.length; i++) {
-        if (activeArr[i]) {
-            bytes[i >> 3] |= (1 << (i & 7));
-        }
-    }
-    let bin = '';
-    for (let i = 0; i < bytes.length; i++) {
-        bin += String.fromCharCode(bytes[i]);
-    }
-    return btoa(bin);
-}
-
-function decodeBitset(base64, count) {
-    try {
-        const bin = atob(base64);
-        const arr = new Uint8Array(count);
-        for (let i = 0; i < count; i++) {
-            const byteIdx = i >> 3;
-            if (byteIdx < bin.length) {
-                arr[i] = (bin.charCodeAt(byteIdx) >> (i & 7)) & 1;
-            }
-        }
-        return arr;
-    } catch {
-        return null;
-    }
-}
+import { createSeededRandom, encodeBitset, decodeBitset, buildPlanetArena, buildShipBase } from './planetHelpers.js';
 
 export class PlanetLevelScene {
     constructor(vehicle, onHUDChange, config = {}) {
@@ -56,18 +15,9 @@ export class PlanetLevelScene {
         this.safeShipDistance = this.baseRadius + (config.safeShipMargin ?? 14.0);
         this.saveKey = config.saveKey || 'gc_world_planet_v1';
 
-        this.skyColor = config.skyColor ?? 0x87ceeb;
-        this.fogNear = config.fogNear ?? 45;
-        this.fogFar = config.fogFar ?? 115;
-        this.groundColor = config.groundColor ?? 0x578c46;
-        this.groundRoughness = config.groundRoughness ?? 0.92;
-        this.fencePostColor = config.fencePostColor ?? 0x5c3a21;
-        this.fenceRailColor = config.fenceRailColor ?? 0x7c5030;
-        this.padRingColor = config.padRingColor ?? 0x38bdf8;
-        this.shipAccentColor = config.shipAccentColor ?? 0x38bdf8;
-
-        this.scene.background = new THREE.Color(this.skyColor);
-        this.scene.fog = new THREE.Fog(this.skyColor, this.fogNear, this.fogFar);
+        const skyColor = config.skyColor ?? 0x87ceeb;
+        this.scene.background = new THREE.Color(skyColor);
+        this.scene.fog = new THREE.Fog(skyColor, config.fogNear ?? 45, config.fogFar ?? 115);
 
         this.itemConfig = {
             count: config.count || 10000,
@@ -98,14 +48,39 @@ export class PlanetLevelScene {
         this.holeOpenProgress = 0;
 
         this.setupLights();
-        this.setupEnvironment();
-        this.setupShipBase();
+        buildPlanetArena(this.scene, {
+            arenaHalfSize: this.arenaHalfSize,
+            groundColor: config.groundColor ?? 0x578c46,
+            groundRoughness: config.groundRoughness ?? 0.92,
+            fencePostColor: config.fencePostColor ?? 0x5c3a21,
+            fenceRailColor: config.fenceRailColor ?? 0x7c5030
+        });
+        const { holeVoid, holeRim } = buildShipBase(this.scene, {
+            basePos: this.basePos,
+            baseRadius: this.baseRadius,
+            padRingColor: config.padRingColor ?? 0x38bdf8,
+            shipAccentColor: config.shipAccentColor ?? 0x38bdf8
+        });
+        this.holeVoid = holeVoid;
+        this.holeRim = holeRim;
         this.setupItems();
     }
 
+    setupLights() {
+        this.scene.add(new THREE.AmbientLight(0xffffff, 0.65));
+        const dir = new THREE.DirectionalLight(0xfff5e4, 1.15);
+        dir.position.set(30, 50, 25);
+        dir.castShadow = true;
+        dir.shadow.mapSize.set(2048, 2048);
+        dir.shadow.camera.near = 10;
+        dir.shadow.camera.far = 130;
+        const d = this.arenaHalfSize + 10;
+        Object.assign(dir.shadow.camera, { left: -d, right: d, top: d, bottom: -d });
+        this.scene.add(dir);
+    }
+
     getSafeRandomPosition(randFn, limit) {
-        let x, z;
-        let attempts = 0;
+        let x, z, attempts = 0;
         do {
             x = (randFn() * 2 - 1) * limit;
             z = (randFn() * 2 - 1) * limit;
@@ -117,170 +92,6 @@ export class PlanetLevelScene {
             z = Math.abs(this.basePos.z) * (this.basePos.z < 0 ? 0.5 : -0.5);
         }
         return { x, z };
-    }
-
-    setupLights() {
-        this.scene.add(new THREE.AmbientLight(0xffffff, 0.65));
-        const dirLight = new THREE.DirectionalLight(0xfff5e4, 1.15);
-        dirLight.position.set(30, 50, 25);
-        dirLight.castShadow = true;
-        dirLight.shadow.mapSize.width = 2048;
-        dirLight.shadow.mapSize.height = 2048;
-        dirLight.shadow.camera.near = 10;
-        dirLight.shadow.camera.far = 130;
-        const d = this.arenaHalfSize + 10;
-        dirLight.shadow.camera.left = -d;
-        dirLight.shadow.camera.right = d;
-        dirLight.shadow.camera.top = d;
-        dirLight.shadow.camera.bottom = -d;
-        this.scene.add(dirLight);
-    }
-
-    setupEnvironment() {
-        const ground = new THREE.Mesh(
-            new THREE.PlaneGeometry(this.arenaHalfSize * 2, this.arenaHalfSize * 2),
-            new THREE.MeshStandardMaterial({ color: this.groundColor, roughness: this.groundRoughness })
-        );
-        ground.rotation.x = -Math.PI / 2;
-        ground.receiveShadow = true;
-        this.scene.add(ground);
-
-        const fenceGroup = new THREE.Group();
-        const postMat = new THREE.MeshStandardMaterial({ color: this.fencePostColor, roughness: 0.8 });
-        const railMat = new THREE.MeshStandardMaterial({ color: this.fenceRailColor, roughness: 0.75 });
-        const postGeo = new THREE.BoxGeometry(0.6, 2.4, 0.6);
-
-        for (let i = -this.arenaHalfSize; i <= this.arenaHalfSize; i += 3) {
-            [
-                [i, -this.arenaHalfSize],
-                [i, this.arenaHalfSize],
-                [-this.arenaHalfSize, i],
-                [this.arenaHalfSize, i]
-            ].forEach(([x, z]) => {
-                const post = new THREE.Mesh(postGeo, postMat);
-                post.position.set(x, 1.2, z);
-                post.castShadow = true;
-                post.receiveShadow = true;
-                fenceGroup.add(post);
-            });
-        }
-
-        const length = this.arenaHalfSize * 2;
-        const railH = new THREE.BoxGeometry(length, 0.25, 0.2);
-        const railV = new THREE.BoxGeometry(0.2, 0.25, length);
-        [0.8, 1.8].forEach((y) => {
-            const n = new THREE.Mesh(railH, railMat); n.position.set(0, y, -this.arenaHalfSize); n.castShadow = true;
-            const s = new THREE.Mesh(railH, railMat); s.position.set(0, y, this.arenaHalfSize); s.castShadow = true;
-            const w = new THREE.Mesh(railV, railMat); w.position.set(-this.arenaHalfSize, y, 0); w.castShadow = true;
-            const e = new THREE.Mesh(railV, railMat); e.position.set(this.arenaHalfSize, y, 0); e.castShadow = true;
-            fenceGroup.add(n, s, w, e);
-        });
-        this.scene.add(fenceGroup);
-    }
-
-    setupShipBase() {
-        const baseGroup = new THREE.Group();
-        baseGroup.position.copy(this.basePos);
-
-        const pad = new THREE.Mesh(
-            new THREE.CylinderGeometry(this.baseRadius, this.baseRadius + 0.5, 0.2, 48),
-            new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.65, roughness: 0.45 })
-        );
-        pad.position.y = 0.1;
-        pad.receiveShadow = true;
-        baseGroup.add(pad);
-
-        const innerPad = new THREE.Mesh(
-            new THREE.CylinderGeometry(this.baseRadius - 0.8, this.baseRadius - 0.8, 0.22, 48),
-            new THREE.MeshStandardMaterial({ color: 0x64748b, metalness: 0.55, roughness: 0.5 })
-        );
-        innerPad.position.y = 0.11;
-        innerPad.receiveShadow = true;
-        baseGroup.add(innerPad);
-
-        const ring = new THREE.Mesh(
-            new THREE.RingGeometry(this.baseRadius - 0.55, this.baseRadius - 0.15, 48),
-            new THREE.MeshBasicMaterial({ color: this.padRingColor, side: THREE.DoubleSide })
-        );
-        ring.rotation.x = -Math.PI / 2;
-        ring.position.y = 0.24;
-        baseGroup.add(ring);
-
-        const holeVoid = new THREE.Mesh(
-            new THREE.CircleGeometry(1.7, 32),
-            new THREE.MeshBasicMaterial({ color: 0x030712 })
-        );
-        holeVoid.rotation.x = -Math.PI / 2;
-        holeVoid.position.y = 0.23;
-        holeVoid.scale.set(0.01, 0.01, 1);
-        baseGroup.add(holeVoid);
-        this.holeVoid = holeVoid;
-
-        const holeRim = new THREE.Mesh(
-            new THREE.RingGeometry(1.55, 1.9, 32),
-            new THREE.MeshBasicMaterial({ color: this.padRingColor, side: THREE.DoubleSide })
-        );
-        holeRim.rotation.x = -Math.PI / 2;
-        holeRim.position.y = 0.25;
-        holeRim.scale.set(0.01, 0.01, 1);
-        baseGroup.add(holeRim);
-        this.holeRim = holeRim;
-
-        const shipGroup = new THREE.Group();
-        shipGroup.position.set(-5.2, 0.2, -5.2);
-        shipGroup.rotation.y = Math.PI / 4;
-
-        const hullMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.75, roughness: 0.25 });
-        const darkMetalMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.8, roughness: 0.3 });
-        const glowMat = new THREE.MeshBasicMaterial({ color: this.shipAccentColor });
-
-        const hull = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.8, 4.6, 16), hullMat);
-        hull.rotation.x = Math.PI / 2;
-        hull.position.y = 1.9;
-        hull.castShadow = true;
-        shipGroup.add(hull);
-
-        const nose = new THREE.Mesh(new THREE.ConeGeometry(1.1, 2.0, 16), darkMetalMat);
-        nose.rotation.x = Math.PI / 2;
-        nose.position.set(0, 1.9, 3.3);
-        nose.castShadow = true;
-        shipGroup.add(nose);
-
-        const visor = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.45, 0.9), glowMat);
-        visor.position.set(0, 2.45, 2.1);
-        shipGroup.add(visor);
-
-        const wings = new THREE.Mesh(new THREE.BoxGeometry(6.4, 0.25, 1.8), darkMetalMat);
-        wings.position.set(0, 1.7, -0.5);
-        wings.castShadow = true;
-        shipGroup.add(wings);
-
-        [-1.1, 1.1].forEach((rx) => {
-            const thruster = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.65, 0.9, 12), darkMetalMat);
-            thruster.rotation.x = Math.PI / 2;
-            thruster.position.set(rx, 1.8, -2.5);
-            shipGroup.add(thruster);
-
-            const core = new THREE.Mesh(new THREE.CircleGeometry(0.45, 12), glowMat);
-            core.rotation.y = Math.PI;
-            core.position.set(rx, 1.8, -2.96);
-            shipGroup.add(core);
-        });
-
-        [
-            [-1.5, 1.2],
-            [1.5, 1.2],
-            [-1.5, -1.5],
-            [1.5, -1.5]
-        ].forEach(([lx, lz]) => {
-            const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.22, 1.3, 8), darkMetalMat);
-            leg.position.set(lx, 0.65, lz);
-            leg.castShadow = true;
-            shipGroup.add(leg);
-        });
-
-        baseGroup.add(shipGroup);
-        this.scene.add(baseGroup);
     }
 
     pickItemType(randFn) {
@@ -295,48 +106,27 @@ export class PlanetLevelScene {
 
     setupItems() {
         const count = this.itemConfig.count;
-        const itemMat = new THREE.MeshStandardMaterial({
-            color: 0xffffff,
-            metalness: this.itemConfig.metalness,
-            roughness: this.itemConfig.roughness
-        });
+        const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, metalness: this.itemConfig.metalness, roughness: this.itemConfig.roughness });
 
-        this.instancedItems = new THREE.InstancedMesh(this.itemConfig.geometry, itemMat, count);
-        this.instancedItems.castShadow = true;
-        this.instancedItems.receiveShadow = true;
+        this.instancedItems = new THREE.InstancedMesh(this.itemConfig.geometry, mat, count);
+        this.instancedItems.castShadow = this.instancedItems.receiveShadow = true;
         this.instancedItems.frustumCulled = false;
         this.instancedItems.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
         this.scene.add(this.instancedItems);
 
-        this.posX = new Float32Array(count);
-        this.posY = new Float32Array(count);
-        this.posZ = new Float32Array(count);
-        this.velX = new Float32Array(count);
-        this.velY = new Float32Array(count);
-        this.velZ = new Float32Array(count);
-        this.rotX = new Float32Array(count);
-        this.rotY = new Float32Array(count);
-        this.rotZ = new Float32Array(count);
-        this.scaleX = new Float32Array(count);
-        this.scaleY = new Float32Array(count);
-        this.scaleZ = new Float32Array(count);
-        this.radiusArr = new Float32Array(count);
-        this.valueArr = new Float32Array(count);
+        for (const k of ['posX', 'posY', 'posZ', 'velX', 'velY', 'velZ', 'rotX', 'rotY', 'rotZ', 'scaleX', 'scaleY', 'scaleZ', 'radiusArr', 'valueArr']) {
+            this[k] = new Float32Array(count);
+        }
         this.colorHexArr = new Uint32Array(count);
         this.active = new Uint8Array(count);
 
         this.flyGeo = this.itemConfig.geometry;
-        this.flyMat = new THREE.MeshStandardMaterial({
-            color: 0xffffff,
-            metalness: this.itemConfig.metalness,
-            roughness: this.itemConfig.roughness
-        });
+        this.flyMat = mat.clone();
         this.flyGroup = new THREE.Group();
         this.scene.add(this.flyGroup);
 
-        const CELL_SIZE = 0.85;
-        this.CELL_SIZE = CELL_SIZE;
-        this.GRID_DIM = Math.ceil((this.arenaHalfSize * 2) / CELL_SIZE);
+        this.CELL_SIZE = 0.85;
+        this.GRID_DIM = Math.ceil((this.arenaHalfSize * 2) / this.CELL_SIZE);
         this.gridHead = new Int32Array(this.GRID_DIM * this.GRID_DIM);
         this.gridNext = new Int32Array(count);
         this.dummy = new THREE.Object3D();
@@ -344,43 +134,42 @@ export class PlanetLevelScene {
         this.spawnItems(false);
     }
 
-    scatterDropItems(indices) {
-        if (!indices || indices.length === 0) return;
+    syncInstanceMatrix(i) {
+        if (this.active[i]) {
+            this.dummy.position.set(this.posX[i], this.posY[i], this.posZ[i]);
+            this.dummy.rotation.set(this.rotX[i], this.rotY[i], this.rotZ[i]);
+            this.dummy.scale.set(this.scaleX[i], this.scaleY[i], this.scaleZ[i]);
+        } else {
+            this.dummy.position.set(0, -100, 0);
+            this.dummy.scale.set(0, 0, 0);
+        }
+        this.dummy.updateMatrix();
+        this.instancedItems.setMatrixAt(i, this.dummy.matrix);
+    }
 
+    scatterDropItems(indices) {
+        if (!indices?.length) return;
         const limit = this.arenaHalfSize - 1.5;
 
-        for (let k = 0; k < indices.length; k++) {
-            const idx = indices[k];
+        for (const idx of indices) {
             if (idx < 0 || idx >= this.itemConfig.count) continue;
-
             const pos = this.getSafeRandomPosition(Math.random, limit);
-            const y = this.radiusArr[idx] + 0.4 + Math.random() * 2.2;
-
             this.active[idx] = 1;
             this.posX[idx] = pos.x;
-            this.posY[idx] = y;
+            this.posY[idx] = this.radiusArr[idx] + 0.4 + Math.random() * 2.2;
             this.posZ[idx] = pos.z;
-            this.velX[idx] = 0;
-            this.velY[idx] = 0;
-            this.velZ[idx] = 0;
-
-            this.dummy.position.set(pos.x, y, pos.z);
-            this.dummy.rotation.set(this.rotX[idx], this.rotY[idx], this.rotZ[idx]);
-            this.dummy.scale.set(this.scaleX[idx], this.scaleY[idx], this.scaleZ[idx]);
-            this.dummy.updateMatrix();
-            this.instancedItems.setMatrixAt(idx, this.dummy.matrix);
+            this.velX[idx] = this.velY[idx] = this.velZ[idx] = 0;
+            this.syncInstanceMatrix(idx);
         }
 
-        let countAlive = 0;
-        for (let i = 0; i < this.itemConfig.count; i++) {
-            if (this.active[i]) countAlive++;
-        }
-        this.remaining = countAlive;
+        let alive = 0;
+        for (let i = 0; i < this.itemConfig.count; i++) if (this.active[i]) alive++;
+        this.remaining = alive;
         this.instancedItems.instanceMatrix.needsUpdate = true;
     }
 
     releaseCargoToWorld(playerState) {
-        if (this.cargoItems.length === 0) {
+        if (!this.cargoItems.length) {
             playerState.cargo = 0;
             return;
         }
@@ -392,10 +181,9 @@ export class PlanetLevelScene {
     }
 
     saveWorldState() {
-        const cargoIndices = this.cargoItems.map((c) => c.idx);
         sdk.saveData(this.saveKey, {
             bits: encodeBitset(this.active),
-            cargoIndices
+            cargoIndices: this.cargoItems.map((c) => c.idx)
         });
         this.worldDirty = false;
     }
@@ -409,51 +197,37 @@ export class PlanetLevelScene {
             const rows = Math.max(2, this.itemConfig.rowCount);
             const spread = this.itemConfig.rowSpread;
             const maxH = this.itemConfig.rowHeight;
-            const span = limit * 2;
-            const step = span / rows;
+            const step = (limit * 2) / rows;
 
-            const rowIdx = i % rows;
-            const baseRowX = -limit + step * (rowIdx + 0.5);
-            const offsetNorm = rand() * 2 - 1;
-            const x = Math.max(-limit, Math.min(limit, baseRowX + offsetNorm * spread));
+            const off = rand() * 2 - 1;
+            const x = Math.max(-limit, Math.min(limit, -limit + step * ((i % rows) + 0.5) + off * spread));
             const z = (rand() * 2 - 1) * limit;
-            const ridgeY = (1 - Math.abs(offsetNorm)) * maxH + rand() * 0.25;
-
             if (Math.hypot(x - this.basePos.x, z - this.basePos.z) >= this.safeShipDistance) {
-                return { x, z, yOffset: ridgeY };
+                return { x, z, yOffset: (1 - Math.abs(off)) * maxH + rand() * 0.25 };
             }
-
-            // Si le point tombe dans la zone de sécurité du vaisseau, on le replace sur une ligne hors zone
             for (let attempt = 0; attempt < 25; attempt++) {
-                const altRow = Math.floor(rand() * rows);
-                const altOff = rand() * 2 - 1;
-                const ax = Math.max(-limit, Math.min(limit, -limit + step * (altRow + 0.5) + altOff * spread));
+                const aOff = rand() * 2 - 1;
+                const ax = Math.max(-limit, Math.min(limit, -limit + step * (Math.floor(rand() * rows) + 0.5) + aOff * spread));
                 const az = (rand() * 2 - 1) * limit;
                 if (Math.hypot(ax - this.basePos.x, az - this.basePos.z) >= this.safeShipDistance) {
-                    return { x: ax, z: az, yOffset: (1 - Math.abs(altOff)) * maxH + rand() * 0.25 };
+                    return { x: ax, z: az, yOffset: (1 - Math.abs(aOff)) * maxH + rand() * 0.25 };
                 }
             }
-
-            const safePos = this.getSafeRandomPosition(rand, limit);
-            return { x: safePos.x, z: safePos.z, yOffset: rand() * 0.4 };
+            const safe = this.getSafeRandomPosition(rand, limit);
+            return { x: safe.x, z: safe.z, yOffset: rand() * 0.4 };
         }
 
         const pile = piles[i % piles.length];
         const angle = rand() * Math.PI * 2;
         const rNorm = Math.pow(rand(), 0.65);
-        const dist = rNorm * pile.radius;
-
-        let x = Math.max(-limit, Math.min(limit, pile.x + Math.cos(angle) * dist));
-        let z = Math.max(-limit, Math.min(limit, pile.z + Math.sin(angle) * dist));
-
+        let x = Math.max(-limit, Math.min(limit, pile.x + Math.cos(angle) * rNorm * pile.radius));
+        let z = Math.max(-limit, Math.min(limit, pile.z + Math.sin(angle) * rNorm * pile.radius));
         if (Math.hypot(x - this.basePos.x, z - this.basePos.z) < this.safeShipDistance) {
-            const safePos = this.getSafeRandomPosition(rand, limit);
-            x = safePos.x;
-            z = safePos.z;
+            const safe = this.getSafeRandomPosition(rand, limit);
+            x = safe.x;
+            z = safe.z;
         }
-
-        const coneY = (1 - rNorm) * pile.height + rand() * 0.6;
-        return { x, z, yOffset: coneY };
+        return { x, z, yOffset: (1 - rNorm) * pile.height + rand() * 0.6 };
     }
 
     spawnItems(forceFresh = false) {
@@ -463,14 +237,11 @@ export class PlanetLevelScene {
 
         let savedActive = null;
         let savedCargoIndices = [];
-
         if (!forceFresh) {
-            const savedWorld = sdk.loadData(this.saveKey, null);
-            if (savedWorld && savedWorld.bits) {
-                savedActive = decodeBitset(savedWorld.bits, count);
-                if (Array.isArray(savedWorld.cargoIndices)) {
-                    savedCargoIndices = savedWorld.cargoIndices;
-                }
+            const saved = sdk.loadData(this.saveKey, null);
+            if (saved?.bits) {
+                savedActive = decodeBitset(saved.bits, count);
+                if (Array.isArray(saved.cargoIndices)) savedCargoIndices = saved.cargoIndices;
             }
         } else {
             this.cargoItems = [];
@@ -481,70 +252,48 @@ export class PlanetLevelScene {
         const piles = [];
         if (this.itemConfig.spawnLayout !== 'rows') {
             for (let p = 0; p < this.itemConfig.pileCount; p++) {
-                const pileRadius = 4.5 + rand() * 3.0;
-                let px, pz;
-                let attempts = 0;
+                const radius = 4.5 + rand() * 3.0;
+                let px, pz, attempts = 0;
                 do {
-                    px = (rand() - 0.5) * (this.arenaHalfSize * 1.7);
-                    pz = (rand() - 0.5) * (this.arenaHalfSize * 1.7);
+                    px = (rand() - 0.5) * this.arenaHalfSize * 1.7;
+                    pz = (rand() - 0.5) * this.arenaHalfSize * 1.7;
                     attempts++;
-                } while (
-                    Math.hypot(px - this.basePos.x, pz - this.basePos.z) < this.safeShipDistance + pileRadius &&
-                    attempts < 60
-                    );
-                piles.push({ x: px, z: pz, radius: pileRadius, height: 2.2 + rand() * 1.5 });
+                } while (Math.hypot(px - this.basePos.x, pz - this.basePos.z) < this.safeShipDistance + radius && attempts < 60);
+                piles.push({ x: px, z: pz, radius, height: 2.2 + rand() * 1.5 });
             }
         }
 
         let activeCount = 0;
-
         for (let i = 0; i < count; i++) {
             const type = this.pickItemType(rand);
             this.valueArr[i] = type.value;
             this.colorHexArr[i] = type.color;
-
             tmpColor.setHex(type.color);
             this.instancedItems.setColorAt(i, tmpColor);
 
             const { x, z, yOffset } = this.generateItemLayoutPos(i, rand, limit, piles);
-
-            const baseScale = 0.78 + rand() * 0.45;
-            this.scaleX[i] = baseScale * (0.85 + rand() * 0.3);
-            this.scaleY[i] = baseScale * (0.75 + rand() * 0.35);
-            this.scaleZ[i] = baseScale * (0.85 + rand() * 0.3);
-            this.radiusArr[i] = 0.27 * baseScale;
+            const s = 0.78 + rand() * 0.45;
+            this.scaleX[i] = s * (0.85 + rand() * 0.3);
+            this.scaleY[i] = s * (0.75 + rand() * 0.35);
+            this.scaleZ[i] = s * (0.85 + rand() * 0.3);
+            this.radiusArr[i] = 0.27 * s;
 
             this.posX[i] = x;
             this.posY[i] = this.radiusArr[i] + yOffset;
             this.posZ[i] = z;
-            this.velX[i] = 0;
-            this.velY[i] = 0;
-            this.velZ[i] = 0;
+            this.velX[i] = this.velY[i] = this.velZ[i] = 0;
             this.rotX[i] = rand() * Math.PI * 2;
             this.rotY[i] = rand() * Math.PI * 2;
             this.rotZ[i] = rand() * Math.PI * 2;
 
-            const isAlive = savedActive ? savedActive[i] : 1;
-            this.active[i] = isAlive;
-
-            if (isAlive) {
-                activeCount++;
-                this.dummy.position.set(x, this.posY[i], z);
-                this.dummy.rotation.set(this.rotX[i], this.rotY[i], this.rotZ[i]);
-                this.dummy.scale.set(this.scaleX[i], this.scaleY[i], this.scaleZ[i]);
-            } else {
-                this.dummy.position.set(0, -100, 0);
-                this.dummy.scale.set(0, 0, 0);
-            }
-            this.dummy.updateMatrix();
-            this.instancedItems.setMatrixAt(i, this.dummy.matrix);
+            this.active[i] = savedActive ? savedActive[i] : 1;
+            if (this.active[i]) activeCount++;
+            this.syncInstanceMatrix(i);
         }
 
         this.remaining = activeCount;
         this.instancedItems.instanceMatrix.needsUpdate = true;
-        if (this.instancedItems.instanceColor) {
-            this.instancedItems.instanceColor.needsUpdate = true;
-        }
+        if (this.instancedItems.instanceColor) this.instancedItems.instanceColor.needsUpdate = true;
 
         if (!forceFresh && savedCargoIndices.length > 0) {
             this.cargoItems = [];
@@ -560,21 +309,13 @@ export class PlanetLevelScene {
         mesh.position.copy(startPos);
         mesh.scale.setScalar(scale);
         this.flyGroup.add(mesh);
-
-        this.sellingItems.push({
-            mesh,
-            start: startPos.clone(),
-            target: new THREE.Vector3(this.basePos.x, 0.25, this.basePos.z),
-            progress: 0,
-            value
-        });
+        this.sellingItems.push({ mesh, start: startPos.clone(), target: new THREE.Vector3(this.basePos.x, 0.25, this.basePos.z), progress: 0, value });
     }
 
     enter(playerState) {
         playerState.cargo = 0;
         this.cargoItems = [];
-        this.sellAccumulator = 0;
-        this.sellInitialCargo = 0;
+        this.sellAccumulator = this.sellInitialCargo = 0;
 
         playerState.pos.set(this.basePos.x + 1.8, 0, this.basePos.z + 1.8);
         playerState.vel.set(0, 0, 0);
@@ -587,91 +328,56 @@ export class PlanetLevelScene {
         this.onHUDChange(false);
     }
 
-    onStepItemPhysics(i, dt, x, y, z, vx, vy, vz, r) {
-        return { x, y, z, vx, vy, vz };
-    }
-
+    onStepItemPhysics(i, dt, x, y, z, vx, vy, vz, r) { return { x, y, z, vx, vy, vz }; }
     onPlanetUpdate(frameDt, playerState) {}
 
-    update(frameDt, playerState) {
-        this.onPlanetUpdate(frameDt, playerState);
-
-        const count = this.itemConfig.count;
-        const playerLimit = this.arenaHalfSize - 1.8;
-        playerState.pos.x = Math.max(-playerLimit, Math.min(playerLimit, playerState.pos.x));
-        playerState.pos.z = Math.max(-playerLimit, Math.min(playerLimit, playerState.pos.z));
-
-        this.vehicle.group.position.copy(playerState.pos);
-        this.vehicle.group.rotation.y = playerState.rotation;
-
-        const distToBase = Math.hypot(playerState.pos.x - this.basePos.x, playerState.pos.z - this.basePos.z);
-        const playerInCircle = distToBase < this.baseRadius;
-
+    updateSelling(frameDt, playerState, playerInCircle) {
         const targetHole = (playerInCircle && playerState.cargo > 0) || this.sellingItems.length > 0 ? 1 : 0;
         this.holeOpenProgress = THREE.MathUtils.lerp(this.holeOpenProgress, targetHole, 12 * frameDt);
-        const holeScale = Math.max(0.01, this.holeOpenProgress);
-        this.holeVoid.scale.set(holeScale, holeScale, 1);
-        this.holeRim.scale.set(holeScale, holeScale, 1);
+        const hs = Math.max(0.01, this.holeOpenProgress);
+        this.holeVoid.scale.set(hs, hs, 1);
+        this.holeRim.scale.set(hs, hs, 1);
         this.holeRim.rotation.z += frameDt * 3;
 
         if (playerInCircle && playerState.cargo > 0) {
-            if (this.sellInitialCargo < playerState.cargo) {
-                this.sellInitialCargo = playerState.cargo;
-            }
-            const itemsPerSec = Math.max(90, this.sellInitialCargo / 1.75);
-            this.sellAccumulator += frameDt * itemsPerSec;
+            if (this.sellInitialCargo < playerState.cargo) this.sellInitialCargo = playerState.cargo;
+            this.sellAccumulator += frameDt * Math.max(90, this.sellInitialCargo / 1.75);
             const batch = Math.min(playerState.cargo, Math.floor(this.sellAccumulator));
 
             if (batch > 0) {
                 this.sellAccumulator -= batch;
                 const backX = playerState.pos.x + Math.sin(playerState.rotation) * 1.4;
                 const backZ = playerState.pos.z + Math.cos(playerState.rotation) * 1.4;
-
-                const availableSlots = Math.max(0, 45 - this.sellingItems.length);
-                const visualCount = Math.min(batch, availableSlots, 6);
+                const visualCount = Math.min(batch, Math.max(0, 45 - this.sellingItems.length), 6);
                 let instantValue = 0;
 
                 for (let b = 0; b < batch; b++) {
                     const item = this.cargoItems.pop() || { idx: -1, value: 10, color: 0xffd700 };
                     playerState.cargo--;
-
                     if (b < visualCount) {
-                        const jitterPos = new THREE.Vector3(
-                            backX + (Math.random() - 0.5) * 0.6,
-                            0.9 + Math.random() * 0.4,
-                            backZ + (Math.random() - 0.5) * 0.6
-                        );
-                        this.spawnFlyingItem(jitterPos, item.color, item.value, 1.0);
+                        this.spawnFlyingItem(new THREE.Vector3(backX + (Math.random() - 0.5) * 0.6, 0.9 + Math.random() * 0.4, backZ + (Math.random() - 0.5) * 0.6), item.color, item.value, 1.0);
                     } else {
                         instantValue += item.value;
                     }
                 }
-
                 if (instantValue > 0) {
                     playerState.money += instantValue;
                     playSellSound();
                 }
-
-                if (playerState.cargo === 0) {
-                    this.sellInitialCargo = 0;
-                    this.sellAccumulator = 0;
-                }
-
+                if (playerState.cargo === 0) this.sellInitialCargo = this.sellAccumulator = 0;
                 this.worldDirty = true;
                 this.onHUDChange(false);
             }
         } else if (playerState.cargo === 0) {
-            this.sellInitialCargo = 0;
-            this.sellAccumulator = 0;
+            this.sellInitialCargo = this.sellAccumulator = 0;
         }
 
-        let earnedThisFrame = 0;
+        let earned = 0;
         for (let i = this.sellingItems.length - 1; i >= 0; i--) {
             const s = this.sellingItems[i];
             s.progress += frameDt * 4.5;
             const t = Math.min(1, s.progress);
             const ease = t * t;
-
             s.mesh.position.lerpVectors(s.start, s.target, ease);
             s.mesh.position.y += Math.sin(t * Math.PI) * 1.6;
             s.mesh.rotation.x += frameDt * 12;
@@ -679,7 +385,7 @@ export class PlanetLevelScene {
             s.mesh.scale.setScalar(1 - ease * 0.65);
 
             if (t >= 1) {
-                earnedThisFrame += s.value;
+                earned += s.value;
                 this.flyGroup.remove(s.mesh);
                 s.mesh.geometry = null;
                 s.mesh.material.dispose();
@@ -687,8 +393,8 @@ export class PlanetLevelScene {
             }
         }
 
-        if (earnedThisFrame > 0) {
-            playerState.money += earnedThisFrame;
+        if (earned > 0) {
+            playerState.money += earned;
             playSellSound();
             this.saveCooldown += frameDt;
             const shouldSave = this.saveCooldown >= 0.5;
@@ -698,24 +404,35 @@ export class PlanetLevelScene {
             }
             this.onHUDChange(shouldSave);
         }
+    }
+
+    update(frameDt, playerState) {
+        this.onPlanetUpdate(frameDt, playerState);
+
+        const count = this.itemConfig.count;
+        const pLim = this.arenaHalfSize - 1.8;
+        playerState.pos.x = Math.max(-pLim, Math.min(pLim, playerState.pos.x));
+        playerState.pos.z = Math.max(-pLim, Math.min(pLim, playerState.pos.z));
+        this.vehicle.group.position.copy(playerState.pos);
+        this.vehicle.group.rotation.y = playerState.rotation;
+
+        const inBase = Math.hypot(playerState.pos.x - this.basePos.x, playerState.pos.z - this.basePos.z) < this.baseRadius;
+        this.updateSelling(frameDt, playerState, inBase);
 
         const subSteps = 2;
         const dt = frameDt / subSteps;
-        const px = playerState.pos.x;
-        const pz = playerState.pos.z;
-        const pvx = playerState.vel.x;
-        const pvz = playerState.vel.z;
-        const sucRadSq = playerState.suctionRadius * playerState.suctionRadius;
-        const colRadSq = playerState.collectRadius * playerState.collectRadius;
+        const { x: px, z: pz } = playerState.pos;
+        const { x: pvx, z: pvz } = playerState.vel;
+        const sucRadSq = playerState.suctionRadius ** 2;
+        const colRadSq = playerState.collectRadius ** 2;
         const itemLimit = this.arenaHalfSize - 0.7;
-
-        const is4WaySuction = playerState.equippedTool === '4way_suction';
+        const is4Way = playerState.equippedTool === '4way_suction';
         const fwdX = -Math.sin(playerState.rotation);
         const fwdZ = -Math.cos(playerState.rotation);
         const minFrontDot = Math.cos((Math.PI * 0.72) * 0.5);
 
         let hudDirty = false;
-        let collectedThisUpdate = false;
+        let collected = false;
 
         for (let step = 0; step < subSteps; step++) {
             this.gridHead.fill(-1);
@@ -732,91 +449,51 @@ export class PlanetLevelScene {
 
             for (let i = 0; i < count; i++) {
                 if (!this.active[i]) continue;
-
-                let x = this.posX[i];
-                let y = this.posY[i];
-                let z = this.posZ[i];
-                let vx = this.velX[i];
-                let vy = this.velY[i];
-                let vz = this.velZ[i];
+                let x = this.posX[i], y = this.posY[i], z = this.posZ[i];
+                let vx = this.velX[i], vy = this.velY[i], vz = this.velZ[i];
                 const r = this.radiusArr[i];
 
-                const distToHole = Math.hypot(x - this.basePos.x, z - this.basePos.z);
-                if (distToHole < this.baseRadius) {
+                if (Math.hypot(x - this.basePos.x, z - this.basePos.z) < this.baseRadius) {
                     this.active[i] = 0;
                     this.remaining--;
-                    hudDirty = true;
-                    this.worldDirty = true;
-
-                    this.dummy.position.set(0, -100, 0);
-                    this.dummy.scale.set(0, 0, 0);
-                    this.dummy.updateMatrix();
-                    this.instancedItems.setMatrixAt(i, this.dummy.matrix);
-
-                    this.spawnFlyingItem(
-                        new THREE.Vector3(x, y, z),
-                        this.colorHexArr[i],
-                        this.valueArr[i],
-                        this.scaleX[i]
-                    );
+                    hudDirty = this.worldDirty = true;
+                    this.syncInstanceMatrix(i);
+                    this.spawnFlyingItem(new THREE.Vector3(x, y, z), this.colorHexArr[i], this.valueArr[i], this.scaleX[i]);
                     continue;
                 }
 
-                const dx = px - x;
-                const dz = pz - z;
+                const dx = px - x, dz = pz - z;
                 const distSq = dx * dx + dz * dz;
+                const minPD = playerState.bodyRadius + r;
 
-                const minPlayerDist = playerState.bodyRadius + r;
-                if (distSq < minPlayerDist * minPlayerDist && y < 1.6) {
+                if (distSq < minPD * minPD && y < 1.6) {
                     const dist = Math.sqrt(distSq) || 0.001;
-                    const overlap = minPlayerDist - dist;
-                    const nx = -dx / dist;
-                    const nz = -dz / dist;
-
-                    x += nx * overlap;
-                    z += nz * overlap;
-
-                    const impactSpeed = Math.hypot(pvx, pvz);
-                    const pushStrength = Math.max(4, impactSpeed * 0.85);
-                    vx += nx * pushStrength + pvx * 0.25;
-                    vz += nz * pushStrength + pvz * 0.25;
-                    vy += Math.min(4.5, impactSpeed * 0.22);
+                    const nx = -dx / dist, nz = -dz / dist;
+                    x += nx * (minPD - dist);
+                    z += nz * (minPD - dist);
+                    const imp = Math.hypot(pvx, pvz);
+                    const push = Math.max(4, imp * 0.85);
+                    vx += nx * push + pvx * 0.25;
+                    vz += nz * push + pvz * 0.25;
+                    vy += Math.min(4.5, imp * 0.22);
                 }
 
-                let inSuctionZone = false;
-                let dist = 0;
-
+                let inZone = false, dist = 0;
                 if (distSq < sucRadSq && playerState.cargo < playerState.maxCargo) {
                     dist = Math.sqrt(distSq) || 0.001;
-                    if (is4WaySuction) {
-                        inSuctionZone = true;
-                    } else {
-                        const dot = ((-dx) * fwdX + (-dz) * fwdZ) / dist;
-                        inSuctionZone = dot >= minFrontDot || distSq < colRadSq;
-                    }
+                    inZone = is4Way || (((-dx) * fwdX + (-dz) * fwdZ) / dist >= minFrontDot) || distSq < colRadSq;
                 }
 
-                if (inSuctionZone) {
+                if (inZone) {
                     if (distSq < colRadSq && y < 1.8) {
                         this.active[i] = 0;
                         playerState.cargo++;
-                        this.cargoItems.push({
-                            idx: i,
-                            value: this.valueArr[i],
-                            color: this.colorHexArr[i]
-                        });
+                        this.cargoItems.push({ idx: i, value: this.valueArr[i], color: this.colorHexArr[i] });
                         this.remaining--;
-                        hudDirty = true;
-                        this.worldDirty = true;
-                        collectedThisUpdate = true;
-
-                        this.dummy.position.set(0, -100, 0);
-                        this.dummy.scale.set(0, 0, 0);
-                        this.dummy.updateMatrix();
-                        this.instancedItems.setMatrixAt(i, this.dummy.matrix);
+                        hudDirty = this.worldDirty = collected = true;
+                        this.syncInstanceMatrix(i);
                         continue;
                     }
-
                     const factor = 1 - dist / playerState.suctionRadius;
                     const pull = factor * factor * playerState.suctionForce;
                     vx += (dx / dist) * pull * dt;
@@ -826,67 +503,37 @@ export class PlanetLevelScene {
                     vy -= 30 * dt;
                 }
 
-                const custom = this.onStepItemPhysics(i, dt, x, y, z, vx, vy, vz, r);
-                x = custom.x;
-                y = custom.y;
-                z = custom.z;
-                vx = custom.vx;
-                vy = custom.vy;
-                vz = custom.vz;
+                ({ x, y, z, vx, vy, vz } = this.onStepItemPhysics(i, dt, x, y, z, vx, vy, vz, r));
 
                 const gx = Math.floor((x + this.arenaHalfSize) / this.CELL_SIZE);
                 const gz = Math.floor((z + this.arenaHalfSize) / this.CELL_SIZE);
-
                 for (let oz = -1; oz <= 1; oz++) {
                     const nz = gz + oz;
                     if (nz < 0 || nz >= this.GRID_DIM) continue;
                     for (let ox = -1; ox <= 1; ox++) {
                         const nx = gx + ox;
                         if (nx < 0 || nx >= this.GRID_DIM) continue;
-
                         let j = this.gridHead[nz * this.GRID_DIM + nx];
                         while (j !== -1) {
                             if (j > i) {
-                                const cdx = x - this.posX[j];
-                                const cdy = y - this.posY[j];
-                                const cdz = z - this.posZ[j];
-                                const targetDist = r + this.radiusArr[j];
+                                const cdx = x - this.posX[j], cdy = y - this.posY[j], cdz = z - this.posZ[j];
+                                const tDist = r + this.radiusArr[j];
                                 const cDistSq = cdx * cdx + cdy * cdy + cdz * cdz;
+                                if (cDistSq < tDist * tDist && cDistSq > 0.00001) {
+                                    const inv = 1 / Math.sqrt(cDistSq);
+                                    const nx3 = cdx * inv, ny3 = cdy * inv, nz3 = cdz * inv;
+                                    const ov = (tDist - 1 / inv) * 0.48;
+                                    x += nx3 * ov; y += ny3 * ov; z += nz3 * ov;
+                                    this.posX[j] -= nx3 * ov; this.posY[j] -= ny3 * ov; this.posZ[j] -= nz3 * ov;
 
-                                if (cDistSq < targetDist * targetDist && cDistSq > 0.00001) {
-                                    const cDist = Math.sqrt(cDistSq);
-                                    const invDist = 1 / cDist;
-                                    const nx3 = cdx * invDist;
-                                    const ny3 = cdy * invDist;
-                                    const nz3 = cdz * invDist;
-
-                                    const overlap = (targetDist - cDist) * 0.48;
-                                    x += nx3 * overlap;
-                                    y += ny3 * overlap;
-                                    z += nz3 * overlap;
-                                    this.posX[j] -= nx3 * overlap;
-                                    this.posY[j] -= ny3 * overlap;
-                                    this.posZ[j] -= nz3 * overlap;
-
-                                    const rvx = vx - this.velX[j];
-                                    const rvy = vy - this.velY[j];
-                                    const rvz = vz - this.velZ[j];
-                                    const velAlongNormal = rvx * nx3 + rvy * ny3 + rvz * nz3;
-
-                                    if (velAlongNormal < 0) {
-                                        const impulse = -1.18 * velAlongNormal * 0.5;
-                                        vx += nx3 * impulse;
-                                        vy += ny3 * impulse;
-                                        vz += nz3 * impulse;
-                                        this.velX[j] -= nx3 * impulse;
-                                        this.velY[j] -= ny3 * impulse;
-                                        this.velZ[j] -= nz3 * impulse;
-
-                                        const friction = 0.12;
-                                        vx -= (rvx - velAlongNormal * nx3) * friction;
-                                        vz -= (rvz - velAlongNormal * nz3) * friction;
-                                        this.velX[j] += (rvx - velAlongNormal * nx3) * friction;
-                                        this.velZ[j] += (rvz - velAlongNormal * nz3) * friction;
+                                    const rvx = vx - this.velX[j], rvy = vy - this.velY[j], rvz = vz - this.velZ[j];
+                                    const vNorm = rvx * nx3 + rvy * ny3 + rvz * nz3;
+                                    if (vNorm < 0) {
+                                        const imp = -0.59 * vNorm;
+                                        vx += nx3 * imp; vy += ny3 * imp; vz += nz3 * imp;
+                                        this.velX[j] -= nx3 * imp; this.velY[j] -= ny3 * imp; this.velZ[j] -= nz3 * imp;
+                                        vx -= (rvx - vNorm * nx3) * 0.12; vz -= (rvz - vNorm * nz3) * 0.12;
+                                        this.velX[j] += (rvx - vNorm * nx3) * 0.12; this.velZ[j] += (rvz - vNorm * nz3) * 0.12;
                                     }
                                 }
                             }
@@ -895,21 +542,15 @@ export class PlanetLevelScene {
                     }
                 }
 
-                x += vx * dt;
-                y += vy * dt;
-                z += vz * dt;
-
+                x += vx * dt; y += vy * dt; z += vz * dt;
                 if (y < r) {
                     y = r;
                     vy = vy < -1.8 ? -vy * 0.25 : 0;
-                    const groundFriction = Math.pow(0.015, dt);
-                    vx *= groundFriction;
-                    vz *= groundFriction;
+                    const gf = Math.pow(0.015, dt);
+                    vx *= gf; vz *= gf;
                 } else {
-                    const airDamp = Math.pow(0.25, dt);
-                    vx *= airDamp;
-                    vz *= airDamp;
-                    vy *= Math.pow(0.65, dt);
+                    const ad = Math.pow(0.25, dt);
+                    vx *= ad; vz *= ad; vy *= Math.pow(0.65, dt);
                 }
 
                 if (x < -itemLimit) { x = -itemLimit; vx = Math.abs(vx) * 0.4; }
@@ -919,38 +560,19 @@ export class PlanetLevelScene {
 
                 this.rotX[i] += vz * dt * 2.8;
                 this.rotZ[i] -= vx * dt * 2.8;
-
-                this.posX[i] = x;
-                this.posY[i] = y;
-                this.posZ[i] = z;
-                this.velX[i] = vx;
-                this.velY[i] = vy;
-                this.velZ[i] = vz;
+                this.posX[i] = x; this.posY[i] = y; this.posZ[i] = z;
+                this.velX[i] = vx; this.velY[i] = vy; this.velZ[i] = vz;
             }
         }
 
-        if (collectedThisUpdate) {
-            playCollectSound(playerState.cargo);
-        }
-
-        for (let i = 0; i < count; i++) {
-            if (!this.active[i]) continue;
-            this.dummy.position.set(this.posX[i], this.posY[i], this.posZ[i]);
-            this.dummy.rotation.set(this.rotX[i], this.rotY[i], this.rotZ[i]);
-            this.dummy.scale.set(this.scaleX[i], this.scaleY[i], this.scaleZ[i]);
-            this.dummy.updateMatrix();
-            this.instancedItems.setMatrixAt(i, this.dummy.matrix);
-        }
-
+        if (collected) playCollectSound(playerState.cargo);
+        for (let i = 0; i < count; i++) if (this.active[i]) this.syncInstanceMatrix(i);
         this.instancedItems.instanceMatrix.needsUpdate = true;
         if (hudDirty) this.onHUDChange(false);
 
-        if (this.worldDirty) {
-            this.worldSaveTimer += frameDt;
-            if (this.worldSaveTimer >= 2.0) {
-                this.worldSaveTimer = 0;
-                this.saveWorldState();
-            }
+        if (this.worldDirty && (this.worldSaveTimer += frameDt) >= 2.0) {
+            this.worldSaveTimer = 0;
+            this.saveWorldState();
         }
     }
 }

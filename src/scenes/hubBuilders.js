@@ -1,0 +1,180 @@
+import * as THREE from 'three';
+
+export const TOOLS_CONFIG = [
+    {
+        id: 'basic_vac',
+        title: 'VACUUM',
+        cost: 0,
+        x: 18.0,
+        z: -8.5,
+        upgradeX: 24.8,
+        upgradeZ: -8.5,
+        accent: 0x38bdf8,
+        maxLevel: 5,
+        getUpgradeCost: (lvl) => Math.round(120 * Math.pow(1.9, lvl - 1)),
+        getStats: (lvl) => {
+            const t = (Math.min(5, Math.max(1, lvl)) - 1) / 4;
+            return { suctionRadius: 6 + t * 3.5, suctionForce: 55 + t * 30, maxCargo: Math.round(150 + t * 250) };
+        }
+    },
+    {
+        id: '4way_suction',
+        title: 'MEGA VACUUM',
+        cost: 10000,
+        x: 18.0,
+        z: 1.5,
+        upgradeX: 24.8,
+        upgradeZ: 1.5,
+        accent: 0xc084fc,
+        maxLevel: 5,
+        getUpgradeCost: (lvl) => Math.round(2500 * Math.pow(1.85, lvl - 1)),
+        getStats: (lvl) => {
+            const t = (Math.min(5, Math.max(1, lvl)) - 1) / 4;
+            return { suctionRadius: 8 + t * 5.0, suctionForce: 80 + t * 65, maxCargo: Math.round(500 + t * 900) };
+        }
+    }
+];
+
+export function makeLabelSprite(text, color = '#ffffff', width = 512, height = 128) {
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = color;
+    ctx.font = 'bold 36px Segoe UI, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(text, width / 2, height / 2);
+    return new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(canvas), transparent: true }));
+}
+
+export function drawCardLabel(sprite, topText, bottomText, borderColor, bottomColor, titleSize = 30, subSize = 32) {
+    const canvas = sprite.material.map.image;
+    const ctx = canvas.getContext('2d');
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    ctx.fillStyle = 'rgba(10, 15, 30, 0.88)';
+    ctx.beginPath();
+    ctx.roundRect(20, 8, canvas.width - 40, canvas.height - 16, 18);
+    ctx.fill();
+
+    ctx.strokeStyle = borderColor;
+    ctx.lineWidth = 4;
+    ctx.stroke();
+
+    ctx.fillStyle = '#ffffff';
+    ctx.font = `bold ${titleSize}px Segoe UI, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'alphabetic';
+    ctx.fillText(topText, canvas.width / 2, Math.round(canvas.height * 0.37));
+
+    ctx.fillStyle = bottomColor;
+    ctx.font = `bold ${subSize}px Segoe UI, sans-serif`;
+    ctx.fillText(bottomText, canvas.width / 2, Math.round(canvas.height * 0.73));
+
+    sprite.material.map.needsUpdate = true;
+}
+
+export function createPadStation({ x, z, radius, accent, labelY = 3.85, labelScale = [6.2, 1.55] }) {
+    const group = new THREE.Group();
+    group.position.set(x, 0.08, z);
+
+    const disk = new THREE.Mesh(
+        new THREE.CylinderGeometry(radius, radius + 0.2, 0.16, 40),
+        new THREE.MeshStandardMaterial({ color: 0x0f172a, metalness: 0.7, roughness: 0.3 })
+    );
+    disk.position.y = 0.08;
+    group.add(disk);
+
+    const rim = new THREE.Mesh(
+        new THREE.RingGeometry(radius - 0.12, radius + 0.04, 40),
+        new THREE.MeshBasicMaterial({ color: accent, side: THREE.DoubleSide })
+    );
+    rim.rotation.x = -Math.PI / 2;
+    rim.position.y = 0.17;
+    group.add(rim);
+
+    const progressArc = new THREE.Mesh(
+        new THREE.RingGeometry(radius - 0.45, radius - 0.14, 40, 1, 0, 0.01),
+        new THREE.MeshBasicMaterial({ color: 0x2ecc71, side: THREE.DoubleSide })
+    );
+    progressArc.rotation.x = -Math.PI / 2;
+    progressArc.position.y = 0.18;
+    progressArc.visible = false;
+    group.add(progressArc);
+
+    const labelSprite = makeLabelSprite('', '#ffffff', 512, 128);
+    labelSprite.position.set(0, labelY, 0);
+    labelSprite.scale.set(labelScale[0], labelScale[1], 1);
+    group.add(labelSprite);
+
+    return { group, progressArc, labelSprite };
+}
+
+export function createSpeedProp() {
+    const group = new THREE.Group();
+    const s = new THREE.Shape();
+    s.moveTo(0.15, 1.15); s.lineTo(-0.5, 0.05); s.lineTo(-0.05, 0.05);
+    s.lineTo(-0.22, -1.05); s.lineTo(0.5, 0.1); s.lineTo(0.05, 0.1); s.closePath();
+
+    const geo = new THREE.ExtrudeGeometry(s, { depth: 0.22, bevelEnabled: true, bevelThickness: 0.05, bevelSize: 0.04, bevelSegments: 2 });
+    geo.center();
+    const bolt = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0xfacc15, emissive: 0xf59e0b, emissiveIntensity: 0.65, metalness: 0.4, roughness: 0.2 }));
+    bolt.position.y = 1.9;
+    group.add(bolt);
+
+    const halo = new THREE.Mesh(new THREE.TorusGeometry(1.05, 0.06, 10, 32), new THREE.MeshBasicMaterial({ color: 0x38bdf8 }));
+    halo.rotation.x = Math.PI / 2;
+    halo.position.y = 0.95;
+    group.add(halo);
+    return group;
+}
+
+export function createToolProp(toolId) {
+    const group = new THREE.Group();
+    const hub = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.45, 0.55, 0.6, 16),
+        new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.8, roughness: 0.25 })
+    );
+    hub.position.y = 1.9;
+    group.add(hub);
+
+    if (toolId === 'basic_vac') {
+        const nozzle = new THREE.Mesh(
+            new THREE.BoxGeometry(0.75, 0.38, 0.8),
+            new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0284c7, emissiveIntensity: 0.6, metalness: 0.6, roughness: 0.2 })
+        );
+        nozzle.position.set(0, 1.9, -0.65);
+        group.add(nozzle);
+
+        const arc = new THREE.Mesh(new THREE.TorusGeometry(0.95, 0.06, 10, 24, Math.PI * 0.75), new THREE.MeshBasicMaterial({ color: 0x7dd3fc }));
+        arc.rotation.set(Math.PI / 2, 0, Math.PI * 0.125);
+        arc.position.y = 1.9;
+        group.add(arc);
+    } else {
+        const armMat = new THREE.MeshStandardMaterial({ color: 0xc084fc, emissive: 0x7e22ce, emissiveIntensity: 0.55, metalness: 0.6, roughness: 0.2 });
+        for (const [dx, dz] of [[0, -0.75], [0, 0.75], [-0.75, 0], [0.75, 0]]) {
+            const arm = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.35, 0.65), armMat);
+            arm.position.set(dx, 1.9, dz);
+            if (dx !== 0) arm.rotation.y = Math.PI / 2;
+            group.add(arm);
+        }
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(1.05, 0.06, 10, 32), new THREE.MeshBasicMaterial({ color: 0x38bdf8 }));
+        ring.rotation.x = Math.PI / 2;
+        ring.position.y = 1.9;
+        group.add(ring);
+    }
+    return group;
+}
+
+export function createUpgradeArrowProp(accentColor) {
+    const s = new THREE.Shape();
+    s.moveTo(0, 0.85); s.lineTo(-0.55, 0.15); s.lineTo(-0.22, 0.15);
+    s.lineTo(-0.22, -0.75); s.lineTo(0.22, -0.75); s.lineTo(0.22, 0.15); s.lineTo(0.55, 0.15); s.closePath();
+
+    const geo = new THREE.ExtrudeGeometry(s, { depth: 0.18, bevelEnabled: true, bevelThickness: 0.04, bevelSize: 0.03, bevelSegments: 2 });
+    geo.center();
+    const arrow = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: accentColor, emissive: accentColor, emissiveIntensity: 0.45, metalness: 0.5, roughness: 0.25 }));
+    arrow.position.y = 1.65;
+    return arrow;
+}
