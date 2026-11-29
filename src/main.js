@@ -17,7 +17,7 @@ async function bootstrap() {
     const savedTools = {
         owned: { basic_vac: true, ...(rawSavedTools?.owned || {}) },
         equipped: rawSavedTools?.equipped || 'basic_vac',
-        levels: { basic_vac: 1, '4way_suction': 1, ...(rawSavedTools?.levels || {}) }
+        levels: { basic_vac: 1, '4way_suction': 1, twin_fork: 1, ...(rawSavedTools?.levels || {}) }
     };
     let marsUnlocked = Boolean(sdk.loadData('gc_mars_unlocked', false));
 
@@ -29,6 +29,9 @@ async function bootstrap() {
         bodyRadius: 1.45,
         suctionRadius: 6,
         suctionForce: 55,
+        pushForce: 0,
+        pushWidthScale: 1,
+        pushLengthScale: 1,
         collectRadius: 1.75,
         cargo: 0,
         maxCargo: 150,
@@ -85,12 +88,13 @@ async function bootstrap() {
     }
 
     function updateHUD(saveMoney = false) {
+        const isFork = playerState.equippedTool === 'twin_fork';
         elMoney.textContent = playerState.money;
         elCargo.textContent = playerState.cargo;
-        elMaxCargo.textContent = playerState.maxCargo;
+        elMaxCargo.textContent = isFork ? '∞' : playerState.maxCargo;
         elStatSpeed.textContent = formatStat(playerState.speed);
-        elStatZone.textContent = formatStat(playerState.suctionForce);
-        elStatCap.textContent = playerState.maxCargo;
+        elStatZone.textContent = formatStat(isFork ? playerState.pushForce : playerState.suctionForce);
+        elStatCap.textContent = isFork ? '∞' : playerState.maxCargo;
         const planetScene = getActivePlanetScene();
         if (planetScene) elRemaining.textContent = planetScene.remaining;
         if (saveMoney) sdk.saveData('gc_money', playerState.money);
@@ -168,7 +172,9 @@ async function bootstrap() {
             elCargoBox.classList.remove('hidden');
             elRemainingBox.classList.remove('hidden');
             btnHub.classList.remove('hidden');
-            hint.textContent = 'Vacuum items and return to the SPACESHIP ZONE to sell';
+            hint.textContent = playerState.equippedTool === 'twin_fork'
+                ? 'Push ores with the Twin Fork toward the SPACESHIP ZONE to sell'
+                : 'Vacuum items and return to the SPACESHIP ZONE to sell';
             sdk.setContext({ zone: 'level_1_earth' });
         } else if (mode === 'mars') {
             activeScene = marsScene;

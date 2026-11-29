@@ -6,15 +6,22 @@ export const TOOLS_CONFIG = [
         title: 'VACUUM',
         cost: 0,
         x: 18.0,
-        z: -8.5,
+        z: -9.5,
         upgradeX: 24.8,
-        upgradeZ: -8.5,
+        upgradeZ: -9.5,
         accent: 0x38bdf8,
         maxLevel: 5,
         getUpgradeCost: (lvl) => Math.round(120 * Math.pow(1.9, lvl - 1)),
         getStats: (lvl) => {
             const t = (Math.min(5, Math.max(1, lvl)) - 1) / 4;
-            return { suctionRadius: 6 + t * 3.5, suctionForce: 55 + t * 30, maxCargo: Math.round(150 + t * 250) };
+            return {
+                suctionRadius: 6 + t * 3.5,
+                suctionForce: 55 + t * 30,
+                pushForce: 0,
+                pushWidthScale: 1,
+                pushLengthScale: 1,
+                maxCargo: Math.round(150 + t * 250)
+            };
         }
     },
     {
@@ -22,15 +29,46 @@ export const TOOLS_CONFIG = [
         title: 'MEGA VACUUM',
         cost: 10000,
         x: 18.0,
-        z: 1.5,
+        z: -0.5,
         upgradeX: 24.8,
-        upgradeZ: 1.5,
+        upgradeZ: -0.5,
         accent: 0xc084fc,
         maxLevel: 5,
         getUpgradeCost: (lvl) => Math.round(2500 * Math.pow(1.85, lvl - 1)),
         getStats: (lvl) => {
             const t = (Math.min(5, Math.max(1, lvl)) - 1) / 4;
-            return { suctionRadius: 8 + t * 5.0, suctionForce: 80 + t * 65, maxCargo: Math.round(500 + t * 900) };
+            return {
+                suctionRadius: 8 + t * 5.0,
+                suctionForce: 80 + t * 65,
+                pushForce: 0,
+                pushWidthScale: 1,
+                pushLengthScale: 1,
+                maxCargo: Math.round(500 + t * 900)
+            };
+        }
+    },
+    {
+        id: 'twin_fork',
+        title: 'TWIN FORK',
+        cost: 5000,
+        x: 18.0,
+        z: 8.5,
+        upgradeX: 24.8,
+        upgradeZ: 8.5,
+        accent: 0xf59e0b,
+        maxLevel: 5,
+        getUpgradeCost: (lvl) => Math.round(1800 * Math.pow(1.85, lvl - 1)),
+        getStats: (lvl) => {
+            const l = Math.min(5, Math.max(1, lvl));
+            const t = (l - 1) / 4;
+            return {
+                suctionRadius: 0,
+                suctionForce: 0,
+                pushForce: 55 + t * 75,
+                pushWidthScale: 1 + t * 1.35,
+                pushLengthScale: 1 + t * 0.25,
+                maxCargo: 0
+            };
         }
     }
 ];
@@ -132,9 +170,36 @@ export function createSpeedProp() {
 
 export function createToolProp(toolId) {
     const group = new THREE.Group();
+
+    if (toolId === 'twin_fork') {
+        const metalMat = new THREE.MeshStandardMaterial({
+            color: 0xfbbf24,
+            emissive: 0xd97706,
+            emissiveIntensity: 0.5,
+            metalness: 0.65,
+            roughness: 0.25
+        });
+        const yoke = new THREE.Mesh(new THREE.BoxGeometry(1.85, 0.28, 0.24), metalMat);
+        yoke.position.set(0, 1.9, -0.35);
+        group.add(yoke);
+
+        for (const tx of [-0.82, 0.82]) {
+            const tine = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.24, 0.65), metalMat);
+            tine.position.set(tx, 1.9, -0.75);
+            group.add(tine);
+        }
+        return group;
+    }
+
     const hub = new THREE.Mesh(
         new THREE.CylinderGeometry(0.45, 0.55, 0.6, 16),
-        new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.8, roughness: 0.25 })
+        new THREE.MeshStandardMaterial({
+            color: 0xe2e8f0,
+            emissive: 0x64748b,
+            emissiveIntensity: 0.45,
+            metalness: 0.35,
+            roughness: 0.25
+        })
     );
     hub.position.y = 1.9;
     group.add(hub);
@@ -142,27 +207,30 @@ export function createToolProp(toolId) {
     if (toolId === 'basic_vac') {
         const nozzle = new THREE.Mesh(
             new THREE.BoxGeometry(0.75, 0.38, 0.8),
-            new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0284c7, emissiveIntensity: 0.6, metalness: 0.6, roughness: 0.2 })
+            new THREE.MeshStandardMaterial({
+                color: 0x7dd3fc,
+                emissive: 0x38bdf8,
+                emissiveIntensity: 0.85,
+                metalness: 0.3,
+                roughness: 0.2
+            })
         );
         nozzle.position.set(0, 1.9, -0.65);
         group.add(nozzle);
-
-        const arc = new THREE.Mesh(new THREE.TorusGeometry(0.95, 0.06, 10, 24, Math.PI * 0.75), new THREE.MeshBasicMaterial({ color: 0x7dd3fc }));
-        arc.rotation.set(Math.PI / 2, 0, Math.PI * 0.125);
-        arc.position.y = 1.9;
-        group.add(arc);
     } else {
-        const armMat = new THREE.MeshStandardMaterial({ color: 0xc084fc, emissive: 0x7e22ce, emissiveIntensity: 0.55, metalness: 0.6, roughness: 0.2 });
+        const armMat = new THREE.MeshStandardMaterial({
+            color: 0xf0abfc,
+            emissive: 0xd946ef,
+            emissiveIntensity: 0.85,
+            metalness: 0.3,
+            roughness: 0.2
+        });
         for (const [dx, dz] of [[0, -0.75], [0, 0.75], [-0.75, 0], [0.75, 0]]) {
             const arm = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.35, 0.65), armMat);
             arm.position.set(dx, 1.9, dz);
             if (dx !== 0) arm.rotation.y = Math.PI / 2;
             group.add(arm);
         }
-        const ring = new THREE.Mesh(new THREE.TorusGeometry(1.05, 0.06, 10, 32), new THREE.MeshBasicMaterial({ color: 0x38bdf8 }));
-        ring.rotation.x = Math.PI / 2;
-        ring.position.y = 1.9;
-        group.add(ring);
     }
     return group;
 }

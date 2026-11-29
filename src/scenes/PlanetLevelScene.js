@@ -321,6 +321,7 @@ export class PlanetLevelScene {
         playerState.vel.set(0, 0, 0);
         playerState.rotation = -Math.PI * 0.75;
         this.vehicle.setEquippedTool(playerState.equippedTool);
+        this.vehicle.setForkScale(playerState.pushWidthScale || 1, playerState.pushLengthScale || 1);
         this.vehicle.setSuctionRadius(playerState.suctionRadius);
         this.vehicle.group.position.copy(playerState.pos);
         this.vehicle.group.rotation.y = playerState.rotation;
@@ -423,13 +424,24 @@ export class PlanetLevelScene {
         const dt = frameDt / subSteps;
         const { x: px, z: pz } = playerState.pos;
         const { x: pvx, z: pvz } = playerState.vel;
-        const sucRadSq = playerState.suctionRadius ** 2;
+        const sucRadSq = (playerState.suctionRadius || 0) ** 2;
         const colRadSq = playerState.collectRadius ** 2;
         const itemLimit = this.arenaHalfSize - 0.7;
         const is4Way = playerState.equippedTool === '4way_suction';
+        const isTwinFork = playerState.equippedTool === 'twin_fork';
+        const wScale = playerState.pushWidthScale || 1;
+        const lScale = playerState.pushLengthScale || 1;
+        const pushForce = playerState.pushForce || 0;
         const fwdX = -Math.sin(playerState.rotation);
         const fwdZ = -Math.cos(playerState.rotation);
+        const rightX = -fwdZ;
+        const rightZ = fwdX;
         const minFrontDot = Math.cos((Math.PI * 0.72) * 0.5);
+
+        const forkHalfW = 1.44 * wScale;
+        const forkFrontDist = (1.1 + 0.78 * lScale);
+        const forkMinDist = (1.1 + 0.36 * lScale);
+        const forkMaxY = 1.35 * (1 + (wScale - 1) * 0.25);
 
         let hudDirty = false;
         let collected = false;
@@ -478,8 +490,36 @@ export class PlanetLevelScene {
                     vy += Math.min(4.5, imp * 0.22);
                 }
 
+                if (isTwinFork && y < forkMaxY) {
+                    const relX = -dx;
+                    const relZ = -dz;
+                    const along = relX * fwdX + relZ * fwdZ;
+                    const lat = relX * rightX + relZ * rightZ;
+                    const absLat = Math.abs(lat);
+
+                    if (along >= forkMinDist - r && along <= forkFrontDist + r && absLat <= forkHalfW + r) {
+                        const targetAlong = forkFrontDist + r;
+                        if (along < targetAlong) {
+                            const deltaA = Math.min(targetAlong - along, 0.28);
+                            x += fwdX * deltaA;
+                            z += fwdZ * deltaA;
+                        }
+                        if (absLat > forkHalfW - r * 0.35) {
+                            const signL = lat >= 0 ? 1 : -1;
+                            const inward = Math.min(absLat - (forkHalfW - r * 0.35), 0.16);
+                            x -= rightX * signL * inward;
+                            z -= rightZ * signL * inward;
+                            vx -= rightX * signL * pushForce * 0.22 * dt;
+                            vz -= rightZ * signL * pushForce * 0.22 * dt;
+                        }
+                        vx += (fwdX * pushForce + pvx * 0.55) * dt;
+                        vz += (fwdZ * pushForce + pvz * 0.55) * dt;
+                        vy += Math.min(2.2, pushForce * 0.015) * dt;
+                    }
+                }
+
                 let inZone = false, dist = 0;
-                if (distSq < sucRadSq && playerState.cargo < playerState.maxCargo) {
+                if (!isTwinFork && sucRadSq > 0 && distSq < sucRadSq && playerState.cargo < playerState.maxCargo) {
                     dist = Math.sqrt(distSq) || 0.001;
                     inZone = is4Way || (((-dx) * fwdX + (-dz) * fwdZ) / dist >= minFrontDot) || distSq < colRadSq;
                 }

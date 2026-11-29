@@ -37,7 +37,7 @@ export class SpaceHubScene {
         this.toolsState = {
             owned: { basic_vac: true },
             equipped: 'basic_vac',
-            levels: { basic_vac: 1, '4way_suction': 1 }
+            levels: { basic_vac: 1, '4way_suction': 1, twin_fork: 1 }
         };
 
         this.setupEnvironment();
@@ -182,7 +182,6 @@ export class SpaceHubScene {
     }
 
     setupStations() {
-        // Gauche : SPEED uniquement (prix initial 100, x1.70, lvl 10 max)
         const speedStation = createPadStation({ x: -20.5, z: -4.0, radius: 2.65, accent: 0xfacc15, labelScale: [6.5, 1.65] });
         const speedProp = createSpeedProp();
         speedStation.group.add(speedProp);
@@ -204,7 +203,6 @@ export class SpaceHubScene {
             labelSprite: speedStation.labelSprite
         });
 
-        // Droite : Outils + Slot d'upgrade derrière chacun
         for (const cfg of TOOLS_CONFIG) {
             const toolSt = createPadStation({ x: cfg.x, z: cfg.z, radius: 2.55, accent: cfg.accent });
             const toolProp = createToolProp(cfg.id);
@@ -244,7 +242,7 @@ export class SpaceHubScene {
             const max = s.level >= s.maxLevel;
             const cost = max ? 0 : s.getCost(s.level);
             const ok = !max && money >= cost;
-            drawCardLabel(s.labelSprite, `${s.title} • LVL ${s.level}`, max ? 'MAX' : `$${cost.toLocaleString()}`, max ? '#facc15' : ok ? '#38bdf8' : 'rgba(255,255,255,0.18)', max ? '#facc15' : ok ? '#2ecc71' : '#f87171', 32, 34);
+            drawCardLabel(s.labelSprite, `${s.title} • LVL ${s.level}/${s.maxLevel}`, max ? 'MAX' : `$${cost.toLocaleString()}`, max ? '#facc15' : ok ? '#38bdf8' : 'rgba(255,255,255,0.18)', max ? '#facc15' : ok ? '#2ecc71' : '#f87171', 32, 34);
         }
         for (const t of this.toolSpots) {
             const owned = Boolean(this.toolsState.owned[t.id]);
@@ -332,11 +330,12 @@ export class SpaceHubScene {
 
     applyUpgradeStats(playerState) {
         const speedLvl = Math.min(10, Math.max(1, this.upgradeSpots[0]?.level || 1));
-        playerState.speed = 18 + 8 * ((speedLvl - 1) / 9);
+        playerState.speed = 14 + 6 * ((speedLvl - 1) / 9);
 
         const cfg = TOOLS_CONFIG.find((t) => t.id === (this.toolsState.equipped || 'basic_vac')) || TOOLS_CONFIG[0];
         const lvl = Math.min(cfg.maxLevel, Math.max(1, this.toolsState.levels[cfg.id] || 1));
         Object.assign(playerState, cfg.getStats(lvl));
+        this.vehicle.setForkScale(playerState.pushWidthScale || 1, playerState.pushLengthScale || 1);
     }
 
     applyToolState(playerState) {
@@ -356,7 +355,7 @@ export class SpaceHubScene {
         }
         this.toolsState.owned = { basic_vac: true, ...(savedTools?.owned || {}) };
         this.toolsState.equipped = this.toolsState.owned[savedTools?.equipped] ? savedTools.equipped : 'basic_vac';
-        this.toolsState.levels = { basic_vac: 1, '4way_suction': 1, ...(savedTools?.levels || {}) };
+        this.toolsState.levels = { basic_vac: 1, '4way_suction': 1, twin_fork: 1, ...(savedTools?.levels || {}) };
 
         this.applyToolState(playerState);
         playerState.pos.set(0, 0.08, 7);

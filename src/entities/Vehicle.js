@@ -11,8 +11,11 @@ export class Vehicle {
 
         this.equippedTool = null;
         this.suctionRadius = 0;
+        this.pushWidthScale = 1;
+        this.pushLengthScale = 1;
         this.suctionZoneMesh = null;
         this.toolVisualGroup = new THREE.Group();
+        this.forkGroup = null;
 
         this.buildMesh();
     }
@@ -57,8 +60,17 @@ export class Vehicle {
         this.rebuildSuctionZoneVisual();
     }
 
+    setForkScale(widthScale = 1, lengthScale = 1) {
+        this.pushWidthScale = Math.max(0.5, widthScale || 1);
+        this.pushLengthScale = Math.max(0.5, lengthScale || 1);
+        if (this.forkGroup) {
+            this.forkGroup.scale.set(this.pushWidthScale, 1 + (this.pushWidthScale - 1) * 0.2, this.pushLengthScale);
+        }
+    }
+
     rebuildToolVisuals() {
         this.toolVisualGroup.clear();
+        this.forkGroup = null;
 
         const nozzleMat = new THREE.MeshStandardMaterial({
             color: this.skin.accentColor,
@@ -71,7 +83,6 @@ export class Vehicle {
         });
 
         if (this.equippedTool === '4way_suction') {
-            // 4 buses cardinales (avant, arrière, gauche, droite) + anneau énergétique sur le châssis
             const directions = [
                 { x: 0, z: -1.32, rotY: 0 },
                 { x: 0, z: 1.32, rotY: Math.PI },
@@ -105,8 +116,47 @@ export class Vehicle {
             halo.rotation.x = Math.PI / 2;
             halo.position.y = 0.85;
             this.toolVisualGroup.add(halo);
+        } else if (this.equippedTool === 'twin_fork') {
+            this.forkGroup = new THREE.Group();
+            this.forkGroup.position.set(0, 0.32, -1.1);
+
+            const forkMat = new THREE.MeshStandardMaterial({
+                color: 0xf59e0b,
+                metalness: 0.7,
+                roughness: 0.25
+            });
+            const tipMat = new THREE.MeshBasicMaterial({
+                color: 0xfbbf24
+            });
+
+            const crossBar = new THREE.Mesh(
+                new THREE.BoxGeometry(2.8, 0.34, 0.28),
+                forkMat
+            );
+            crossBar.position.set(0, 0, -0.78);
+            crossBar.castShadow = true;
+            this.forkGroup.add(crossBar);
+
+            for (const tx of [-1.28, 1.28]) {
+                const prong = new THREE.Mesh(
+                    new THREE.BoxGeometry(0.32, 0.32, 0.92),
+                    forkMat
+                );
+                prong.position.set(tx, 0, -0.36);
+                prong.castShadow = true;
+                this.forkGroup.add(prong);
+
+                const tip = new THREE.Mesh(
+                    new THREE.BoxGeometry(0.34, 0.14, 0.14),
+                    tipMat
+                );
+                tip.position.set(tx, 0, -0.92);
+                this.forkGroup.add(tip);
+            }
+
+            this.forkGroup.scale.set(this.pushWidthScale, 1 + (this.pushWidthScale - 1) * 0.2, this.pushLengthScale);
+            this.toolVisualGroup.add(this.forkGroup);
         } else {
-            // Outil par défaut : buse frontale uniquement (-Z)
             const frontNozzle = new THREE.Mesh(
                 new THREE.BoxGeometry(1.6, 0.55, 1.3),
                 nozzleMat
@@ -142,11 +192,9 @@ export class Vehicle {
 
         let geo;
         if (is4Way) {
-            // Zone complète 360° autour du véhicule
             geo = new THREE.RingGeometry(this.suctionRadius - 0.16, this.suctionRadius, 48);
         } else {
-            // Arc frontal devant le véhicule (aligné avec -Z après rotation.x = -PI/2)
-            const arcAngle = Math.PI * 0.72; // ~130° devant
+            const arcAngle = Math.PI * 0.72;
             const startAngle = Math.PI / 2 - arcAngle / 2;
             geo = new THREE.RingGeometry(
                 this.suctionRadius - 0.16,
