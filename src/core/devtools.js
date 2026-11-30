@@ -186,15 +186,20 @@ export function setupDevTools({
         const targetScene = getCurrentPlanetScene();
         if (!targetScene) return;
 
+        const isFork = playerState.equippedTool === 'twin_fork';
         for (let i = 0; i < targetScene.itemConfig.count; i++) {
             if (targetScene.active[i]) {
                 targetScene.active[i] = 0;
-                playerState.cargo++;
-                targetScene.cargoItems.push({
-                    idx: i,
-                    value: targetScene.valueArr[i],
-                    color: targetScene.colorHexArr[i]
-                });
+                if (isFork) {
+                    playerState.money += targetScene.valueArr[i];
+                } else {
+                    playerState.cargo++;
+                    targetScene.cargoItems.push({
+                        idx: i,
+                        value: targetScene.valueArr[i],
+                        color: targetScene.colorHexArr[i]
+                    });
+                }
                 targetScene.dummy.position.set(0, -100, 0);
                 targetScene.dummy.scale.set(0, 0, 0);
                 targetScene.dummy.updateMatrix();
@@ -204,7 +209,8 @@ export function setupDevTools({
         targetScene.remaining = 0;
         targetScene.instancedItems.instanceMatrix.needsUpdate = true;
         targetScene.saveWorldState();
-        updateHUD(false);
+        targetScene.checkWorldCleared(playerState);
+        updateHUD(isFork);
     });
 
     addBtn('RESPAWN ORES', '#7c3aed', () => {
@@ -252,7 +258,6 @@ export function setupDevTools({
             setMarsUnlocked(false);
         }
         hubScene.marsUnlocked = false;
-        hubScene.marsHoldTimer = 0;
 
         for (const spot of hubScene.upgradeSpots) {
             spot.level = 1;

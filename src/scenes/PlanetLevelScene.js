@@ -8,6 +8,7 @@ export class PlanetLevelScene {
         this.scene = new THREE.Scene();
         this.vehicle = vehicle;
         this.onHUDChange = onHUDChange;
+        this.onWorldCleared = config.onWorldCleared || null;
 
         this.arenaHalfSize = config.arenaHalfSize ?? 45;
         this.basePos = (config.basePos ?? new THREE.Vector3(-30, 0, -30)).clone();
@@ -42,6 +43,7 @@ export class PlanetLevelScene {
         this.saveCooldown = 0;
         this.worldSaveTimer = 0;
         this.worldDirty = false;
+        this.worldClearedTriggered = false;
         this.remaining = this.itemConfig.count;
         this.cargoItems = [];
         this.sellingItems = [];
@@ -280,6 +282,7 @@ export class PlanetLevelScene {
         let alive = 0;
         for (let i = 0; i < this.itemConfig.count; i++) if (this.active[i]) alive++;
         this.remaining = alive;
+        if (alive > 0) this.worldClearedTriggered = false;
         this.instancedItems.instanceMatrix.needsUpdate = true;
     }
 
@@ -360,6 +363,7 @@ export class PlanetLevelScene {
             }
         } else {
             this.cargoItems = [];
+            this.worldClearedTriggered = false;
             this.clearWorldSave();
         }
 
@@ -407,6 +411,7 @@ export class PlanetLevelScene {
         }
 
         this.remaining = activeCount;
+        this.worldClearedTriggered = activeCount === 0 && savedCargoIndices.length === 0;
         this.instancedItems.instanceMatrix.needsUpdate = true;
         if (this.instancedItems.instanceColor) this.instancedItems.instanceColor.needsUpdate = true;
 
@@ -448,6 +453,14 @@ export class PlanetLevelScene {
     onStepItemPhysics(i, dt, x, y, z, vx, vy, vz, r) { return { x, y, z, vx, vy, vz }; }
     onPlanetPhysicsPostStep(dt, playerState) {}
     onPlanetUpdate(frameDt, playerState) {}
+
+    checkWorldCleared(playerState) {
+        if (!this.worldClearedTriggered && this.remaining === 0 && playerState.cargo === 0 && this.sellingItems.length === 0) {
+            this.worldClearedTriggered = true;
+            this.saveWorldState();
+            this.onWorldCleared?.();
+        }
+    }
 
     updateSelling(frameDt, playerState, playerInCircle) {
         const targetHole = (playerInCircle && playerState.cargo > 0) || this.sellingItems.length > 0 ? 1 : 0;
@@ -522,6 +535,8 @@ export class PlanetLevelScene {
             }
             this.onHUDChange(shouldSave);
         }
+
+        this.checkWorldCleared(playerState);
     }
 
     update(frameDt, playerState) {

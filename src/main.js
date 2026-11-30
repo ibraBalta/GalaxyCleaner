@@ -5,6 +5,8 @@ import { Vehicle } from './entities/Vehicle.js';
 import { SpaceHubScene } from './scenes/SpaceHubScene.js';
 import { EarthLevelScene } from './scenes/EarthLevelScene.js';
 import { MarsLevelScene } from './scenes/MarsLevelScene.js';
+import { SaturnLevelScene } from './scenes/SaturnLevelScene.js';
+import { playPopSound } from './core/audio.js';
 
 const HUB_HINT_TEXT = 'WASD / ZQSD / Arrows or Drag to drive • Enter a planet portal to play';
 
@@ -22,6 +24,7 @@ async function bootstrap() {
         levels: { twin_fork: 1, basic_vac: 1, '4way_suction': 1, ...(rawSavedTools?.levels || {}) }
     };
     let marsUnlocked = Boolean(sdk.loadData('gc_mars_unlocked', false));
+    let saturnUnlocked = Boolean(sdk.loadData('gc_saturn_unlocked', false));
 
     const playerState = {
         pos: new THREE.Vector3(),
@@ -65,6 +68,41 @@ async function bootstrap() {
     const joystickKnob = document.getElementById('joystick-knob');
     const maxJoystickRadius = 34;
 
+    const clearBanner = document.createElement('div');
+    Object.assign(clearBanner.style, {
+        position: 'fixed',
+        top: '22%',
+        left: '50%',
+        transform: 'translate(-50%, -50%) scale(0.7)',
+        padding: '16px 28px',
+        borderRadius: '16px',
+        background: 'linear-gradient(135deg, rgba(16, 185, 129, 0.95), rgba(5, 150, 105, 0.95))',
+        border: '3px solid #fde047',
+        color: '#ffffff',
+        fontWeight: '900',
+        fontSize: 'clamp(18px, 3.5vw, 30px)',
+        textAlign: 'center',
+        textShadow: '0 3px 10px rgba(0,0,0,0.45)',
+        boxShadow: '0 12px 32px rgba(0,0,0,0.55)',
+        pointerEvents: 'none',
+        zIndex: '50',
+        opacity: '0',
+        transition: 'transform 0.35s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.35s ease'
+    });
+    document.body.appendChild(clearBanner);
+    let clearBannerTimeout = null;
+
+    function showClearBanner(title, subtitle) {
+        clearBanner.innerHTML = `<div>${title}</div><div style="font-size:0.62em;color:#fef08a;margin-top:4px">${subtitle}</div>`;
+        clearBanner.style.opacity = '1';
+        clearBanner.style.transform = 'translate(-50%, -50%) scale(1)';
+        clearTimeout(clearBannerTimeout);
+        clearBannerTimeout = setTimeout(() => {
+            clearBanner.style.opacity = '0';
+            clearBanner.style.transform = 'translate(-50%, -50%) scale(0.85)';
+        }, 4000);
+    }
+
     function formatStat(val) {
         return Number.isInteger(val) ? String(val) : val.toFixed(1);
     }
@@ -72,6 +110,7 @@ async function bootstrap() {
     function getActivePlanetScene() {
         if (currentMode === 'earth') return earthScene;
         if (currentMode === 'mars') return marsScene;
+        if (currentMode === 'saturn') return saturnScene;
         return null;
     }
 
@@ -80,11 +119,15 @@ async function bootstrap() {
         sdk.saveData('gc_upgrades', savedUpgrades);
         sdk.saveData('gc_tools', savedTools);
         sdk.saveData('gc_mars_unlocked', marsUnlocked);
+        sdk.saveData('gc_saturn_unlocked', saturnUnlocked);
         if (earthScene.worldDirty || earthScene.cargoItems.length > 0) {
             earthScene.saveWorldState();
         }
         if (marsScene.worldDirty || marsScene.cargoItems.length > 0) {
             marsScene.saveWorldState();
+        }
+        if (saturnScene.worldDirty || saturnScene.cargoItems.length > 0) {
+            saturnScene.saveWorldState();
         }
     }
 
@@ -101,6 +144,42 @@ async function bootstrap() {
         if (saveMoney) sdk.saveData('gc_money', playerState.money);
     }
 
+    function unlockMarsWorld() {
+        if (marsUnlocked) return;
+        marsUnlocked = true;
+        hubScene.marsUnlocked = true;
+        hubScene.refreshAllLabels(playerState.money);
+        sdk.saveData('gc_mars_unlocked', true);
+        playPopSound(1100, 0.12);
+        setTimeout(() => playPopSound(1380, 0.14), 110);
+        showClearBanner('EARTH CLEARED!', 'WORLD 2: MARS UNLOCKED IN SPACE HUB');
+        if (currentMode === 'earth') {
+            hint.textContent = 'EARTH CLEARED! WORLD 2: MARS UNLOCKED IN SPACE HUB!';
+        }
+        try {
+            window.CrazyGames?.SDK?.game?.happytime?.();
+            window.CrazyGames?.SDK?.game?.reportGameCompletedPercentage?.(33);
+        } catch {}
+    }
+
+    function unlockSaturnWorld() {
+        if (saturnUnlocked) return;
+        saturnUnlocked = true;
+        hubScene.saturnUnlocked = true;
+        hubScene.refreshAllLabels(playerState.money);
+        sdk.saveData('gc_saturn_unlocked', true);
+        playPopSound(1150, 0.12);
+        setTimeout(() => playPopSound(1450, 0.15), 110);
+        showClearBanner('MARS CLEARED!', 'MARTIANS CELEBRATING • WORLD 3: SATURN UNLOCKED!');
+        if (currentMode === 'mars') {
+            hint.textContent = 'MARS CLEARED! WORLD 3: SATURN UNLOCKED IN SPACE HUB!';
+        }
+        try {
+            window.CrazyGames?.SDK?.game?.happytime?.();
+            window.CrazyGames?.SDK?.game?.reportGameCompletedPercentage?.(66);
+        } catch {}
+    }
+
     const vehicle = new Vehicle();
     let activeScene = null;
     let currentMode = 'hub';
@@ -108,6 +187,7 @@ async function bootstrap() {
     const earthScene = new EarthLevelScene(vehicle, updateHUD, {
         count: 10000,
         seed: 1337,
+        onWorldCleared: unlockMarsWorld,
         types: [
             { name: 'gold', color: 0xffd700, value: 10, weight: 0.65 },
             { name: 'silver', color: 0xe2e8f0, value: 5, weight: 0.25 },
@@ -115,13 +195,46 @@ async function bootstrap() {
         ]
     });
 
+    if (earthScene.remaining === 0 && earthScene.cargoItems.length === 0 && !marsUnlocked) {
+        marsUnlocked = true;
+        sdk.saveData('gc_mars_unlocked', true);
+    }
+
     const marsScene = new MarsLevelScene(vehicle, updateHUD, {
         count: 15000,
         seed: 4242,
+        onWorldCleared: unlockSaturnWorld,
         types: [
             { name: 'pyrite', color: 0xf97316, value: 25, weight: 0.6 },
             { name: 'cobalt', color: 0x60a5fa, value: 55, weight: 0.28 },
             { name: 'aether', color: 0xe879f9, value: 120, weight: 0.12 }
+        ]
+    });
+
+    if (marsScene.remaining === 0 && marsScene.cargoItems.length === 0 && !saturnUnlocked) {
+        saturnUnlocked = true;
+        sdk.saveData('gc_saturn_unlocked', true);
+    }
+
+    const saturnScene = new SaturnLevelScene(vehicle, updateHUD, {
+        count: 20000,
+        seed: 7777,
+        onWorldCleared: () => {
+            playPopSound(1250, 0.15);
+            setTimeout(() => playPopSound(1560, 0.16), 120);
+            showClearBanner('SATURN CLEARED!', 'ALL WORLDS COMPLETED!');
+            if (currentMode === 'saturn') {
+                hint.textContent = 'SATURN CLEARED! ALL WORLDS COMPLETED!';
+            }
+            try {
+                window.CrazyGames?.SDK?.game?.happytime?.();
+                window.CrazyGames?.SDK?.game?.reportGameCompletedPercentage?.(100);
+            } catch {}
+        },
+        types: [
+            { name: 'heliodor', color: 0xfacc15, value: 60, weight: 0.58 },
+            { name: 'cryo_ring', color: 0x38bdf8, value: 130, weight: 0.28 },
+            { name: 'starlight', color: 0xf472b6, value: 280, weight: 0.14 }
         ]
     });
 
@@ -130,16 +243,11 @@ async function bootstrap() {
         (levelId) => {
             if (levelId === 'earth') switchMode('earth');
             else if (levelId === 'mars') switchMode('mars');
+            else if (levelId === 'saturn') switchMode('saturn');
         },
         (upgradesMap) => {
             Object.assign(savedUpgrades, upgradesMap);
             sdk.saveData('gc_upgrades', upgradesMap);
-            sdk.saveData('gc_money', playerState.money);
-            updateHUD(false);
-        },
-        () => {
-            marsUnlocked = true;
-            sdk.saveData('gc_mars_unlocked', true);
             sdk.saveData('gc_money', playerState.money);
             updateHUD(false);
         },
@@ -159,7 +267,7 @@ async function bootstrap() {
 
         if (mode === 'hub') {
             activeScene = hubScene;
-            hubScene.enter(playerState, savedUpgrades, marsUnlocked, savedTools);
+            hubScene.enter(playerState, savedUpgrades, marsUnlocked, savedTools, saturnUnlocked);
             elZoneTitle.textContent = 'SPACE HUB';
             elCargoBox.classList.add('hidden');
             elRemainingBox.classList.add('hidden');
@@ -173,9 +281,11 @@ async function bootstrap() {
             elCargoBox.classList.remove('hidden');
             elRemainingBox.classList.remove('hidden');
             btnHub.classList.remove('hidden');
-            hint.textContent = playerState.equippedTool === 'twin_fork'
-                ? 'Push ores toward the SPACESHIP ZONE to sell'
-                : 'Vacuum items and return to the SPACESHIP ZONE to sell';
+            hint.textContent = marsUnlocked
+                ? 'EARTH CLEARED! WORLD 2: MARS UNLOCKED IN SPACE HUB!'
+                : playerState.equippedTool === 'twin_fork'
+                    ? 'Push ores toward the SPACESHIP ZONE to sell'
+                    : 'Vacuum items and return to the SPACESHIP ZONE to sell';
             sdk.setContext({ zone: 'level_1_earth' });
         } else if (mode === 'mars') {
             activeScene = marsScene;
@@ -184,10 +294,23 @@ async function bootstrap() {
             elCargoBox.classList.remove('hidden');
             elRemainingBox.classList.remove('hidden');
             btnHub.classList.remove('hidden');
+            hint.textContent = saturnUnlocked
+                ? 'MARS CLEARED! WORLD 3: SATURN UNLOCKED IN SPACE HUB!'
+                : playerState.equippedTool === 'twin_fork'
+                    ? 'Push ores toward the SPACESHIP ZONE to sell'
+                    : 'Vacuum items and return to the SPACESHIP ZONE to sell';
+            sdk.setContext({ zone: 'level_2_mars' });
+        } else if (mode === 'saturn') {
+            activeScene = saturnScene;
+            saturnScene.enter(playerState);
+            elZoneTitle.textContent = 'WORLD 3: SATURN';
+            elCargoBox.classList.remove('hidden');
+            elRemainingBox.classList.remove('hidden');
+            btnHub.classList.remove('hidden');
             hint.textContent = playerState.equippedTool === 'twin_fork'
                 ? 'Push ores toward the SPACESHIP ZONE to sell'
                 : 'Vacuum items and return to the SPACESHIP ZONE to sell';
-            sdk.setContext({ zone: 'level_2_mars' });
+            sdk.setContext({ zone: 'level_3_saturn' });
         }
         updateHUD(false);
     }
@@ -200,17 +323,11 @@ async function bootstrap() {
     });
 
     document.addEventListener('visibilitychange', () => {
-        if (document.hidden) {
-            saveAllProgress();
-            sdk.gameplayStop();
-        } else {
-            sdk.gameplayStart();
-        }
+        if (document.hidden) saveAllProgress();
     });
 
     window.addEventListener('pagehide', () => {
         saveAllProgress();
-        sdk.gameplayStop();
     });
 
     const keys = {};
@@ -295,9 +412,13 @@ async function bootstrap() {
         setMarsUnlocked: (val) => {
             marsUnlocked = Boolean(val);
         },
+        setSaturnUnlocked: (val) => {
+            saturnUnlocked = Boolean(val);
+        },
         hubScene,
         earthScene,
         marsScene,
+        saturnScene,
         sdk,
         updateHUD,
         switchMode

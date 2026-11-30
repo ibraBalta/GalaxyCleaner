@@ -3,6 +3,7 @@ import { PlanetLevelScene } from './PlanetLevelScene.js';
 
 export class EarthLevelScene extends PlanetLevelScene {
     constructor(vehicle, onHUDChange, itemConfig = {}) {
+        const userOnWorldCleared = itemConfig.onWorldCleared;
         super(vehicle, onHUDChange, {
             ...itemConfig,
             saveKey: 'gc_world_earth_v1',
@@ -20,16 +21,28 @@ export class EarthLevelScene extends PlanetLevelScene {
             spawnLayout: 'rows',
             rowCount: itemConfig.rowCount ?? 18,
             rowSpread: itemConfig.rowSpread ?? 0.45,
-            rowHeight: itemConfig.rowHeight ?? 0.85
+            rowHeight: itemConfig.rowHeight ?? 0.85,
+            onWorldCleared: () => {
+                this.bloomCornField(true);
+                userOnWorldCleared?.();
+            }
         });
 
         this.decorTime = 0;
         this.animals = [];
+        this.cornActive = false;
+        this.cornGrowth = 0;
+        this.celebrationParticles = [];
 
         this.setupCropFurrows();
+        this.setupCornFieldMeshes();
         this.setupCountrysideHills();
         this.setupFarmAndHouse();
         this.setupAnimals();
+
+        if (this.remaining === 0 && this.cargoItems.length === 0) {
+            this.bloomCornField(false);
+        }
     }
 
     setupCropFurrows() {
@@ -38,7 +51,7 @@ export class EarthLevelScene extends PlanetLevelScene {
         const span = limit * 2;
         const step = span / rows;
 
-        const furrowMat = new THREE.MeshStandardMaterial({
+        this.furrowMat = new THREE.MeshStandardMaterial({
             color: 0x453222,
             roughness: 0.95
         });
@@ -48,12 +61,158 @@ export class EarthLevelScene extends PlanetLevelScene {
         const group = new THREE.Group();
         for (let r = 0; r < rows; r++) {
             const rx = -limit + step * (r + 0.5);
-            const strip = new THREE.Mesh(furrowGeo, furrowMat);
+            const strip = new THREE.Mesh(furrowGeo, this.furrowMat);
             strip.position.set(rx, 0.015, 0);
             strip.receiveShadow = true;
             group.add(strip);
         }
         this.scene.add(group);
+    }
+
+    setupCornFieldMeshes() {
+        const limit = this.arenaHalfSize - 1.8;
+        const rows = Math.max(2, this.itemConfig.rowCount);
+        const span = (this.arenaHalfSize - 1.2) * 2;
+        const step = span / rows;
+        const spots = [];
+
+        for (let r = 0; r < rows; r++) {
+            const rx = -(this.arenaHalfSize - 1.2) + step * (r + 0.5);
+            for (let z = -limit; z <= limit; z += 1.65) {
+                if (Math.hypot(rx - this.basePos.x, z - this.basePos.z) < this.baseRadius + 2.2) continue;
+                const jx = rx + Math.sin(r * 12.9898 + z * 78.233) * 0.22;
+                const jz = z + Math.cos(r * 45.164 + z * 19.19) * 0.22;
+                const scale = 0.85 + ((Math.abs(Math.sin(r * 3.1 + z * 1.7)) * 100) % 35) / 100;
+                const rot = (r * 1.3 + z * 0.7) % (Math.PI * 2);
+                spots.push({ x: jx, z: jz, scale, rot });
+            }
+        }
+
+        this.cornSpots = spots;
+        const count = spots.length;
+
+        const stalkGeo = new THREE.CylinderGeometry(0.05, 0.11, 2.35, 6);
+        stalkGeo.translate(0, 1.175, 0);
+        const stalkMat = new THREE.MeshStandardMaterial({ color: 0x3f8f29, roughness: 0.78 });
+
+        const leafGeo = new THREE.BoxGeometry(0.95, 0.05, 0.18);
+        leafGeo.translate(0, 1.25, 0);
+        const leafMat = new THREE.MeshStandardMaterial({ color: 0x57b83b, roughness: 0.75 });
+
+        const cobGeo = new THREE.CylinderGeometry(0.11, 0.13, 0.58, 7);
+        cobGeo.translate(0.14, 1.48, 0.08);
+        cobGeo.rotateZ(-0.28);
+        const cobMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, emissive: 0xca8a04, emissiveIntensity: 0.18, roughness: 0.45 });
+
+        const tasselGeo = new THREE.ConeGeometry(0.14, 0.45, 5);
+        tasselGeo.translate(0, 2.52, 0);
+        const tasselMat = new THREE.MeshStandardMaterial({ color: 0xfde047, roughness: 0.6 });
+
+        this.cornStalkMesh = new THREE.InstancedMesh(stalkGeo, stalkMat, count);
+        this.cornLeafMesh = new THREE.InstancedMesh(leafGeo, leafMat, count);
+        this.cornCobMesh = new THREE.InstancedMesh(cobGeo, cobMat, count);
+        this.cornTasselMesh = new THREE.InstancedMesh(tasselGeo, tasselMat, count);
+
+        for (const m of [this.cornStalkMesh, this.cornLeafMesh, this.cornCobMesh, this.cornTasselMesh]) {
+            m.visible = false;
+            m.castShadow = true;
+            m.receiveShadow = true;
+            m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+            this.scene.add(m);
+        }
+
+        this.cornDummy = new THREE.Object3D();
+    }
+
+    updateCornMatrices(growth, swayTime = 0) {
+        if (!this.cornSpots) return;
+        const g = Math.max(0.001, growth);
+        for (let i = 0; i < this.cornSpots.length; i++) {
+            const s = this.cornSpots[i];
+            const stagger = Math.min(1, Math.max(0, (g * 1.25) - ((i % 17) / 17) * 0.25));
+            const ease = 1 - Math.pow(1 - stagger, 3);
+            const sway = Math.sin(swayTime * 2.1 + s.x * 0.25 + s.z * 0.2) * 0.045 * ease;
+
+            this.cornDummy.position.set(s.x, 0, s.z);
+            this.cornDummy.rotation.set(sway, s.rot, sway * 0.7);
+            this.cornDummy.scale.set(s.scale * ease, s.scale * ease, s.scale * ease);
+            this.cornDummy.updateMatrix();
+
+            this.cornStalkMesh.setMatrixAt(i, this.cornDummy.matrix);
+            this.cornLeafMesh.setMatrixAt(i, this.cornDummy.matrix);
+            this.cornCobMesh.setMatrixAt(i, this.cornDummy.matrix);
+            this.cornTasselMesh.setMatrixAt(i, this.cornDummy.matrix);
+        }
+        for (const m of [this.cornStalkMesh, this.cornLeafMesh, this.cornCobMesh, this.cornTasselMesh]) {
+            m.instanceMatrix.needsUpdate = true;
+        }
+    }
+
+    spawnCelebrationBurst() {
+        const colors = [0xfacc15, 0x4ade80, 0x38bdf8, 0xfbbf24, 0xffffff];
+        const geo = new THREE.OctahedronGeometry(0.26, 0);
+
+        for (let i = 0; i < 90; i++) {
+            const mat = new THREE.MeshBasicMaterial({
+                color: colors[i % colors.length],
+                transparent: true,
+                opacity: 1
+            });
+            const mesh = new THREE.Mesh(geo, mat);
+            const angle = Math.random() * Math.PI * 2;
+            const radius = Math.random() * (this.arenaHalfSize - 4);
+            mesh.position.set(Math.cos(angle) * radius, 0.5 + Math.random() * 1.5, Math.sin(angle) * radius);
+            this.scene.add(mesh);
+
+            this.celebrationParticles.push({
+                mesh,
+                vx: (Math.random() - 0.5) * 8,
+                vy: 7 + Math.random() * 9,
+                vz: (Math.random() - 0.5) * 8,
+                rotSpeed: 4 + Math.random() * 6,
+                life: 0,
+                maxLife: 1.8 + Math.random() * 0.9
+            });
+        }
+    }
+
+    bloomCornField(animate = true) {
+        this.cornActive = true;
+        for (const m of [this.cornStalkMesh, this.cornLeafMesh, this.cornCobMesh, this.cornTasselMesh]) {
+            m.visible = true;
+        }
+        if (this.furrowMat) {
+            this.furrowMat.color.setHex(0x3a4a24);
+        }
+
+        if (animate) {
+            this.cornGrowth = 0.01;
+            this.updateCornMatrices(this.cornGrowth, 0);
+            this.spawnCelebrationBurst();
+        } else {
+            this.cornGrowth = 1;
+            this.updateCornMatrices(1, 0);
+        }
+    }
+
+    resetCornField() {
+        this.cornActive = false;
+        this.cornGrowth = 0;
+        if (this.furrowMat) {
+            this.furrowMat.color.setHex(0x453222);
+        }
+        for (const m of [this.cornStalkMesh, this.cornLeafMesh, this.cornCobMesh, this.cornTasselMesh]) {
+            if (m) m.visible = false;
+        }
+    }
+
+    spawnItems(forceFresh = false) {
+        super.spawnItems(forceFresh);
+        if (forceFresh) {
+            this.resetCornField();
+        } else if (this.remaining === 0 && this.cargoItems.length === 0) {
+            this.bloomCornField?.(false);
+        }
     }
 
     setupCountrysideHills() {
@@ -66,7 +225,6 @@ export class EarthLevelScene extends PlanetLevelScene {
         outerGrass.receiveShadow = true;
         this.scene.add(outerGrass);
 
-        // Chemin d'accès reliant le portail droit (x = +45) à la route (x = 62)
         const gateTrack = new THREE.Mesh(
             new THREE.PlaneGeometry(16, 6.2),
             new THREE.MeshStandardMaterial({ color: 0x6b533b, roughness: 0.96 })
@@ -76,7 +234,6 @@ export class EarthLevelScene extends PlanetLevelScene {
         gateTrack.receiveShadow = true;
         this.scene.add(gateTrack);
 
-        // Route de campagne côté Est
         const roadMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.9 });
         const road = new THREE.Mesh(new THREE.PlaneGeometry(7.5, 260), roadMat);
         road.rotation.x = -Math.PI / 2;
@@ -92,7 +249,6 @@ export class EarthLevelScene extends PlanetLevelScene {
             this.scene.add(dash);
         }
 
-        // Collines douces à l'horizon
         const hillMat = new THREE.MeshStandardMaterial({ color: 0x3f6b34, roughness: 0.96 });
         const hillGeo = new THREE.SphereGeometry(1, 24, 16, 0, Math.PI * 2, 0, Math.PI * 0.5);
 
@@ -116,7 +272,6 @@ export class EarthLevelScene extends PlanetLevelScene {
             this.scene.add(hill);
         }
 
-        // Arbres autour des prairies
         const trunkMat = new THREE.MeshStandardMaterial({ color: 0x5c3a21, roughness: 0.9 });
         const leafMats = [
             new THREE.MeshStandardMaterial({ color: 0x2d5a27, roughness: 0.85 }),
@@ -167,7 +322,6 @@ export class EarthLevelScene extends PlanetLevelScene {
         const siloMetal = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, metalness: 0.65, roughness: 0.32 });
         const hayMat = new THREE.MeshStandardMaterial({ color: 0xeab308, roughness: 0.92 });
 
-        // 1. Grange rouge + silo
         const barnGroup = new THREE.Group();
         barnGroup.position.set(34, 0, -64);
         barnGroup.rotation.y = -0.25;
@@ -211,7 +365,6 @@ export class EarthLevelScene extends PlanetLevelScene {
         }
         this.scene.add(barnGroup);
 
-        // 2. Maison d'habitation
         const houseGroup = new THREE.Group();
         houseGroup.position.set(74, 0, -28);
         houseGroup.rotation.y = -Math.PI / 2;
@@ -243,7 +396,6 @@ export class EarthLevelScene extends PlanetLevelScene {
         }
         this.scene.add(houseGroup);
 
-        // 3. Allée gravillonnée + Pickup garé juste à côté de la maison
         const driveway = new THREE.Mesh(
             new THREE.PlaneGeometry(8.5, 4.8),
             new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.95 })
@@ -264,7 +416,6 @@ export class EarthLevelScene extends PlanetLevelScene {
         const wheelMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.9 });
         const headlightMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
 
-        // Châssis bas + capot avant
         const frame = new THREE.Mesh(new THREE.BoxGeometry(2.35, 0.65, 5.4), truckPaint);
         frame.position.set(0, 0.78, 0);
         frame.castShadow = true;
@@ -275,7 +426,6 @@ export class EarthLevelScene extends PlanetLevelScene {
         hood.castShadow = true;
         pickupGroup.add(hood);
 
-        // Cabine avant
         const cabin = new THREE.Mesh(new THREE.BoxGeometry(2.25, 1.05, 1.65), truckPaint);
         cabin.position.set(0, 1.62, 0.35);
         cabin.castShadow = true;
@@ -286,7 +436,6 @@ export class EarthLevelScene extends PlanetLevelScene {
         windshield.rotation.x = -0.2;
         pickupGroup.add(windshield);
 
-        // Benne arrière ouverte (fond + 2 ridelles latérales + hayon)
         const bedFloor = new THREE.Mesh(new THREE.BoxGeometry(2.15, 0.15, 2.2), bedDark);
         bedFloor.position.set(0, 1.12, -1.55);
         pickupGroup.add(bedFloor);
@@ -303,13 +452,11 @@ export class EarthLevelScene extends PlanetLevelScene {
         tailgate.castShadow = true;
         pickupGroup.add(tailgate);
 
-        // Botte de foin chargée dans la benne
         const cargoHay = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.72, 1.65), hayMat);
         cargoHay.position.set(0, 1.52, -1.55);
         cargoHay.castShadow = true;
         pickupGroup.add(cargoHay);
 
-        // Pare-chocs chromés + phares
         for (const bz of [2.75, -2.75]) {
             const bumper = new THREE.Mesh(new THREE.BoxGeometry(2.45, 0.24, 0.2), chromeMat);
             bumper.position.set(0, 0.62, bz);
@@ -322,7 +469,6 @@ export class EarthLevelScene extends PlanetLevelScene {
             pickupGroup.add(light);
         }
 
-        // 4 grosses roues tout-terrain
         for (const [wx, wz] of [[-1.18, 1.75], [1.18, 1.75], [-1.18, -1.65], [1.18, -1.65]]) {
             const tire = new THREE.Mesh(new THREE.CylinderGeometry(0.54, 0.54, 0.38, 18), wheelMat);
             tire.rotation.z = Math.PI / 2;
@@ -460,6 +606,31 @@ export class EarthLevelScene extends PlanetLevelScene {
 
     onPlanetUpdate(frameDt) {
         this.decorTime += frameDt;
+
+        if (this.cornActive) {
+            if (this.cornGrowth < 1) {
+                this.cornGrowth = Math.min(1, this.cornGrowth + frameDt * 0.65);
+            }
+            this.updateCornMatrices(this.cornGrowth, this.decorTime);
+        }
+
+        for (let i = this.celebrationParticles.length - 1; i >= 0; i--) {
+            const p = this.celebrationParticles[i];
+            p.life += frameDt;
+            p.vy -= 14 * frameDt;
+            p.mesh.position.x += p.vx * frameDt;
+            p.mesh.position.y += p.vy * frameDt;
+            p.mesh.position.z += p.vz * frameDt;
+            p.mesh.rotation.x += p.rotSpeed * frameDt;
+            p.mesh.rotation.y += p.rotSpeed * frameDt;
+            p.mesh.material.opacity = Math.max(0, 1 - p.life / p.maxLife);
+
+            if (p.life >= p.maxLife) {
+                this.scene.remove(p.mesh);
+                p.mesh.material.dispose();
+                this.celebrationParticles.splice(i, 1);
+            }
+        }
 
         for (const a of this.animals) {
             const t = this.decorTime * a.speed + a.phase;

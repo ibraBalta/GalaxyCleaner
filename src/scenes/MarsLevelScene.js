@@ -3,6 +3,7 @@ import { PlanetLevelScene } from './PlanetLevelScene.js';
 
 export class MarsLevelScene extends PlanetLevelScene {
     constructor(vehicle, onHUDChange, itemConfig = {}) {
+        const userOnWorldCleared = itemConfig.onWorldCleared;
         super(vehicle, onHUDChange, {
             ...itemConfig,
             saveKey: 'gc_world_mars_v1',
@@ -17,7 +18,11 @@ export class MarsLevelScene extends PlanetLevelScene {
             padRingColor: 0x38bdf8,
             shipAccentColor: 0x38bdf8,
             geometry: itemConfig.geometry || new THREE.OctahedronGeometry(0.35, 0),
-            pileCount: itemConfig.pileCount ?? 85
+            pileCount: itemConfig.pileCount ?? 85,
+            onWorldCleared: () => {
+                this.spawnMartianColony(true);
+                userOnWorldCleared?.();
+            }
         });
 
         this.ufoTime = 0;
@@ -25,9 +30,24 @@ export class MarsLevelScene extends PlanetLevelScene {
         this.ufos = [];
         this.ejectCooldown = new Float32Array(this.itemConfig.count);
 
+        this.colonyActive = false;
+        this.colonyGrowth = 0;
+        this.colonyGroup = new THREE.Group();
+        this.colonyGroup.visible = false;
+        this.scene.add(this.colonyGroup);
+
+        this.martians = [];
+        this.martianDomes = [];
+        this.celebrationParticles = [];
+
         this.setupMarsProps();
         this.pushInitialItemsOutOfRocks();
         this.setupRoamingUFOs();
+        this.setupMartianCivilization();
+
+        if (this.remaining === 0 && this.cargoItems.length === 0) {
+            this.spawnMartianColony(false);
+        }
     }
 
     setupMarsProps() {
@@ -88,6 +108,253 @@ export class MarsLevelScene extends PlanetLevelScene {
                 radius: radius * 0.92,
                 height: mainH * 0.95
             });
+        }
+    }
+
+    setupMartianCivilization() {
+        const domeGlassMat = new THREE.MeshPhysicalMaterial({
+            color: 0x7dd3fc,
+            emissive: 0x0369a1,
+            emissiveIntensity: 0.25,
+            transparent: true,
+            opacity: 0.48,
+            roughness: 0.12
+        });
+        const houseWallMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.45, metalness: 0.35 });
+        const roofAccentMat = new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.4 });
+        const neonCyanMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+        const grassMat = new THREE.MeshStandardMaterial({ color: 0x22c55e, roughness: 0.85 });
+
+        // Maisons biodômes martiennes autour de l'arène et sur les zones dégagées
+        const houseSpots = [
+            [14, 16, 1.15, -0.6],
+            [28, -2, 1.0, -1.2],
+            [-26, 22, 1.1, 0.7],
+            [2, -32, 1.05, 0.2],
+            [-4, 34, 1.15, 2.8],
+            [30, 30, 0.95, -2.2],
+            [52, -16, 1.35, -1.5],
+            [52, 14, 1.35, -1.7],
+            [-12, -52, 1.4, 0.1],
+            [20, -52, 1.3, -0.2]
+        ];
+
+        for (const [hx, hz, scale, rotY] of houseSpots) {
+            const house = new THREE.Group();
+            house.position.set(hx, 0, hz);
+            house.rotation.y = rotY;
+
+            // Socle circulaire
+            const base = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 2.9, 0.35, 24), houseWallMat);
+            base.position.y = 0.175;
+            base.receiveShadow = true;
+            house.add(base);
+
+            // Pelouse intérieure
+            const lawn = new THREE.Mesh(new THREE.CircleGeometry(2.45, 24), grassMat);
+            lawn.rotation.x = -Math.PI / 2;
+            lawn.position.y = 0.36;
+            house.add(lawn);
+
+            // Habitation centrale
+            const pod = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 1.35, 1.35, 16), houseWallMat);
+            pod.position.y = 1.0;
+            pod.castShadow = true;
+            house.add(pod);
+
+            const cap = new THREE.Mesh(new THREE.SphereGeometry(1.15, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.5), roofAccentMat);
+            cap.position.y = 1.65;
+            house.add(cap);
+
+            // Sas d'entrée lumineux
+            const door = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.95, 0.9), houseWallMat);
+            door.position.set(0, 0.8, 1.45);
+            house.add(door);
+
+            const doorGlow = new THREE.Mesh(new THREE.PlaneGeometry(0.45, 0.65), neonCyanMat);
+            doorGlow.position.set(0, 0.8, 1.91);
+            house.add(doorGlow);
+
+            // Dôme transparent protecteur
+            const dome = new THREE.Mesh(
+                new THREE.SphereGeometry(2.55, 24, 16, 0, Math.PI * 2, 0, Math.PI * 0.5),
+                domeGlassMat
+            );
+            dome.position.y = 0.32;
+            house.add(dome);
+
+            const ring = new THREE.Mesh(new THREE.TorusGeometry(2.58, 0.08, 8, 32), neonCyanMat);
+            ring.rotation.x = Math.PI / 2;
+            ring.position.y = 0.36;
+            house.add(ring);
+
+            this.colonyGroup.add(house);
+            this.martianDomes.push({ mesh: house, targetScale: scale });
+        }
+
+        // Martiens heureux qui sautent et agitent les bras
+        const skinColors = [0x4ade80, 0x2dd4bf, 0xa3e635, 0x38bdf8];
+        const suitMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.4 });
+        const eyeWhite = new THREE.MeshBasicMaterial({ color: 0xffffff });
+        const eyePupil = new THREE.MeshBasicMaterial({ color: 0x0f172a });
+
+        const martianSpots = [
+            [11, 14], [16, 12], [13, 20],
+            [24, -4], [25, 2],
+            [-23, 19], [-28, 18],
+            [0, -28], [5, -30],
+            [-2, 30], [3, 31],
+            [26, 27], [-8, 22], [19, 8]
+        ];
+
+        martianSpots.forEach(([mx, mz], idx) => {
+            const skinMat = new THREE.MeshStandardMaterial({
+                color: skinColors[idx % skinColors.length],
+                roughness: 0.45
+            });
+
+            const martian = new THREE.Group();
+            martian.position.set(mx, 0, mz);
+            martian.rotation.y = Math.atan2(this.basePos.x - mx, this.basePos.z - mz);
+
+            // Corps
+            const body = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.36, 0.72, 12), suitMat);
+            body.position.y = 0.56;
+            body.castShadow = true;
+            martian.add(body);
+
+            // Jambes
+            for (const lx of [-0.14, 0.14]) {
+                const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.32, 8), suitMat);
+                leg.position.set(lx, 0.16, 0);
+                martian.add(leg);
+            }
+
+            // Tête martienne + antennes
+            const head = new THREE.Mesh(new THREE.SphereGeometry(0.36, 16, 14), skinMat);
+            head.scale.set(1.12, 0.95, 1.0);
+            head.position.y = 1.18;
+            head.castShadow = true;
+            martian.add(head);
+
+            for (const ex of [-0.13, 0.13]) {
+                const eye = new THREE.Mesh(new THREE.SphereGeometry(0.085, 10, 10), eyeWhite);
+                eye.position.set(ex, 1.2, 0.31);
+                martian.add(eye);
+
+                const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.045, 8, 8), eyePupil);
+                pupil.position.set(ex, 1.2, 0.38);
+                martian.add(pupil);
+
+                // Antenne
+                const stalk = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.03, 0.28, 6), skinMat);
+                stalk.position.set(ex * 1.2, 1.62, 0);
+                stalk.rotation.z = ex > 0 ? -0.25 : 0.25;
+                martian.add(stalk);
+
+                const tip = new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 8), neonCyanMat);
+                tip.position.set(ex * 1.45, 1.76, 0);
+                martian.add(tip);
+            }
+
+            // Bras articulés pour lever les bras de joie
+            const leftArmPivot = new THREE.Group();
+            leftArmPivot.position.set(-0.34, 0.82, 0);
+            const leftArm = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.45, 8), skinMat);
+            leftArm.position.y = -0.18;
+            leftArmPivot.add(leftArm);
+            martian.add(leftArmPivot);
+
+            const rightArmPivot = new THREE.Group();
+            rightArmPivot.position.set(0.34, 0.82, 0);
+            const rightArm = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.45, 8), skinMat);
+            rightArm.position.y = -0.18;
+            rightArmPivot.add(rightArm);
+            martian.add(rightArmPivot);
+
+            this.colonyGroup.add(martian);
+            this.martians.push({
+                group: martian,
+                leftArm: leftArmPivot,
+                rightArm: rightArmPivot,
+                baseX: mx,
+                baseZ: mz,
+                phase: idx * 0.95,
+                jumpSpeed: 4.5 + (idx % 3) * 0.8
+            });
+        });
+    }
+
+    spawnCelebrationBurst() {
+        const colors = [0x4ade80, 0x38bdf8, 0xf97316, 0xfacc15, 0xffffff];
+        const geo = new THREE.OctahedronGeometry(0.26, 0);
+
+        for (let i = 0; i < 95; i++) {
+            const mat = new THREE.MeshBasicMaterial({
+                color: colors[i % colors.length],
+                transparent: true,
+                opacity: 1
+            });
+            const mesh = new THREE.Mesh(geo, mat);
+            const angle = Math.random() * Math.PI * 2;
+            const radius = Math.random() * (this.arenaHalfSize - 4);
+            mesh.position.set(Math.cos(angle) * radius, 0.5 + Math.random() * 1.5, Math.sin(angle) * radius);
+            this.scene.add(mesh);
+
+            this.celebrationParticles.push({
+                mesh,
+                vx: (Math.random() - 0.5) * 8,
+                vy: 7 + Math.random() * 9,
+                vz: (Math.random() - 0.5) * 8,
+                rotSpeed: 4 + Math.random() * 6,
+                life: 0,
+                maxLife: 1.8 + Math.random() * 0.9
+            });
+        }
+    }
+
+    spawnMartianColony(animate = true) {
+        this.colonyActive = true;
+        this.colonyGroup.visible = true;
+
+        if (animate) {
+            this.colonyGrowth = 0.01;
+            this.updateColonyScale(this.colonyGrowth);
+            this.spawnCelebrationBurst();
+        } else {
+            this.colonyGrowth = 1;
+            this.updateColonyScale(1);
+        }
+    }
+
+    resetMartianColony() {
+        this.colonyActive = false;
+        this.colonyGrowth = 0;
+        if (this.colonyGroup) this.colonyGroup.visible = false;
+    }
+
+    updateColonyScale(growth) {
+        const g = Math.max(0.001, growth);
+        for (let i = 0; i < this.martianDomes.length; i++) {
+            const d = this.martianDomes[i];
+            const stagger = Math.min(1, Math.max(0, g * 1.25 - (i / this.martianDomes.length) * 0.25));
+            const ease = 1 - Math.pow(1 - stagger, 3);
+            d.mesh.scale.setScalar(d.targetScale * ease);
+        }
+        for (let i = 0; i < this.martians.length; i++) {
+            const m = this.martians[i];
+            const stagger = Math.min(1, Math.max(0, g * 1.3 - (i / this.martians.length) * 0.3));
+            const ease = 1 - Math.pow(1 - stagger, 3);
+            m.group.scale.setScalar(ease);
+        }
+    }
+
+    spawnItems(forceFresh = false) {
+        super.spawnItems(forceFresh);
+        if (forceFresh) {
+            this.resetMartianColony();
+        } else if (this.remaining === 0 && this.cargoItems.length === 0) {
+            this.spawnMartianColony?.(false);
         }
     }
 
@@ -303,6 +570,45 @@ export class MarsLevelScene extends PlanetLevelScene {
     onPlanetUpdate(frameDt) {
         this.ufoTime += frameDt;
 
+        // Animation de croissance et célébration des Martiens
+        if (this.colonyActive) {
+            if (this.colonyGrowth < 1) {
+                this.colonyGrowth = Math.min(1, this.colonyGrowth + frameDt * 0.75);
+                this.updateColonyScale(this.colonyGrowth);
+            }
+
+            for (const m of this.martians) {
+                const jumpWave = Math.abs(Math.sin(this.ufoTime * m.jumpSpeed + m.phase));
+                m.group.position.y = jumpWave * 0.55;
+                m.group.position.x = m.baseX + Math.cos(this.ufoTime * 1.4 + m.phase) * 0.25;
+                m.group.position.z = m.baseZ + Math.sin(this.ufoTime * 1.4 + m.phase) * 0.25;
+                m.group.rotation.y += frameDt * 0.8;
+
+                // Bras levés en l'air qui s'agitent de joie
+                const wave = Math.sin(this.ufoTime * 9 + m.phase) * 0.35;
+                m.leftArm.rotation.z = -2.5 + wave;
+                m.rightArm.rotation.z = 2.5 - wave;
+            }
+        }
+
+        for (let i = this.celebrationParticles.length - 1; i >= 0; i--) {
+            const p = this.celebrationParticles[i];
+            p.life += frameDt;
+            p.vy -= 14 * frameDt;
+            p.mesh.position.x += p.vx * frameDt;
+            p.mesh.position.y += p.vy * frameDt;
+            p.mesh.position.z += p.vz * frameDt;
+            p.mesh.rotation.x += p.rotSpeed * frameDt;
+            p.mesh.rotation.y += p.rotSpeed * frameDt;
+            p.mesh.material.opacity = Math.max(0, 1 - p.life / p.maxLife);
+
+            if (p.life >= p.maxLife) {
+                this.scene.remove(p.mesh);
+                p.mesh.material.dispose();
+                this.celebrationParticles.splice(i, 1);
+            }
+        }
+
         for (let i = 0; i < this.ejectCooldown.length; i++) {
             if (this.ejectCooldown[i] > 0) {
                 this.ejectCooldown[i] = Math.max(0, this.ejectCooldown[i] - frameDt);
@@ -370,7 +676,6 @@ export class MarsLevelScene extends PlanetLevelScene {
     }
 
     onStepItemPhysics(i, dt, x, y, z, vx, vy, vz, r) {
-        // 1. Aspiration + éjection vers l'arrière à 90% de la hauteur de l'OVNI
         for (let u = 0; u < this.ufos.length; u++) {
             const ufo = this.ufos[u];
             const dx = ufo.x - x;
@@ -412,7 +717,6 @@ export class MarsLevelScene extends PlanetLevelScene {
             }
         }
 
-        // 2. Collisions douces des items avec les rochers
         for (let k = 0; k < this.rocks.length; k++) {
             const rock = this.rocks[k];
             if (y - r >= rock.height) continue;

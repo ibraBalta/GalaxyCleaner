@@ -13,13 +13,12 @@ import {
 export { TOOLS_CONFIG };
 
 export class SpaceHubScene {
-    constructor(vehicle, onEnterLevel, onProgressChanged, onUnlockMars, onToolsChanged) {
+    constructor(vehicle, onEnterLevel, onProgressChanged, onToolsChanged) {
         this.scene = new THREE.Scene();
         this.scene.background = new THREE.Color(0x03050c);
         this.vehicle = vehicle;
         this.onEnterLevel = onEnterLevel;
         this.onProgressChanged = onProgressChanged;
-        this.onUnlockMars = onUnlockMars;
         this.onToolsChanged = onToolsChanged;
 
         this.platformHalfWidth = 42;
@@ -33,8 +32,7 @@ export class SpaceHubScene {
         this.holoRings = [];
         this.elapsed = 0;
         this.marsUnlocked = false;
-        this.marsUnlockCost = 10000;
-        this.marsHoldTimer = 0;
+        this.saturnUnlocked = false;
 
         this.toolsState = {
             owned: { twin_fork: true },
@@ -279,7 +277,6 @@ export class SpaceHubScene {
             this.thrusters.push(core);
         }
 
-        // 2 postes informatiques agrandis (sans chaises)
         const createScreenTexture = (accentHex, title) => {
             const c = document.createElement('canvas');
             c.width = 256;
@@ -396,9 +393,10 @@ export class SpaceHubScene {
         const worlds = [
             { id: 'earth', name: 'WORLD 1: EARTH', color: 0x2ecc71, emissive: 0x2980b9, locked: false, comingSoon: false },
             { id: 'mars', name: 'WORLD 2: MARS', color: 0xe67e22, emissive: 0xc0392b, locked: true, comingSoon: false },
-            ...Array.from({ length: 8 }, (_, idx) => ({
-                id: `coming_soon_${idx + 3}`,
-                name: `WORLD ${idx + 3}`,
+            { id: 'saturn', name: 'WORLD 3: SATURN', color: 0xfacc15, emissive: 0xd97706, locked: true, comingSoon: false, hasRing: true },
+            ...Array.from({ length: 7 }, (_, idx) => ({
+                id: `coming_soon_${idx + 4}`,
+                name: `WORLD ${idx + 4}`,
                 color: 0x64748b,
                 emissive: 0x334155,
                 locked: true,
@@ -431,7 +429,7 @@ export class SpaceHubScene {
                 const label = makeLabelSprite('COMING SOON', '#94a3b8', 512, 110);
                 label.position.set(0, 1.35, 0);
                 label.scale.set(5.4, 1.2, 1);
-                drawCardLabel(label, `WORLD ${index + 3}`, 'COMING SOON', 'rgba(148,163,184,0.28)', '#94a3b8', 24, 24);
+                drawCardLabel(label, `WORLD ${index + 1}`, 'COMING SOON', 'rgba(148,163,184,0.28)', '#94a3b8', 24, 24);
                 group.add(label);
 
                 this.scene.add(group);
@@ -456,7 +454,7 @@ export class SpaceHubScene {
             group.add(progressArc);
 
             const planet = new THREE.Mesh(
-                new THREE.IcosahedronGeometry(1.4, 2),
+                new THREE.IcosahedronGeometry(cfg.hasRing ? 1.15 : 1.4, 2),
                 new THREE.MeshStandardMaterial({
                     color: cfg.locked ? 0x9a3412 : cfg.color,
                     emissive: cfg.locked ? 0x7c2d12 : cfg.emissive,
@@ -467,13 +465,29 @@ export class SpaceHubScene {
             planet.position.y = 2.45;
             group.add(planet);
 
+            let saturnRing = null;
+            if (cfg.hasRing) {
+                saturnRing = new THREE.Mesh(
+                    new THREE.RingGeometry(1.45, 2.15, 36),
+                    new THREE.MeshBasicMaterial({
+                        color: 0xfde047,
+                        side: THREE.DoubleSide,
+                        transparent: true,
+                        opacity: 0.85
+                    })
+                );
+                saturnRing.rotation.x = Math.PI * 0.38;
+                saturnRing.rotation.y = 0.25;
+                planet.add(saturnRing);
+            }
+
             const label = makeLabelSprite(cfg.name, '#ffffff', 512, 110);
             label.position.set(0, 4.6, 0);
             label.scale.set(6.0, 1.35, 1);
             group.add(label);
 
             this.scene.add(group);
-            this.portals.push({ ...cfg, x, z: zPos, pad, progressArc, planet, label, radius: 2.75 });
+            this.portals.push({ ...cfg, x, z: zPos, pad, progressArc, planet, saturnRing, label, radius: 2.75 });
         });
     }
 
@@ -588,19 +602,37 @@ export class SpaceHubScene {
         for (const p of this.portals) {
             if (p.id === 'earth') {
                 drawCardLabel(p.label, 'WORLD 1: EARTH', 'ENTER', '#34d399', '#34d399', 26, 24);
-            } else {
+            } else if (p.id === 'mars') {
                 p.locked = !this.marsUnlocked;
                 p.pad.material.color.setHex(this.marsUnlocked ? p.color : 0xf97316);
                 p.planet.material.color.setHex(this.marsUnlocked ? p.color : 0x9a3412);
                 p.planet.material.emissive.setHex(this.marsUnlocked ? p.emissive : 0x7c2d12);
                 p.planet.material.emissiveIntensity = this.marsUnlocked ? 0.45 : 0.2;
-                const ok = money >= this.marsUnlockCost;
                 drawCardLabel(
                     p.label,
                     'WORLD 2: MARS',
-                    this.marsUnlocked ? 'ENTER' : `UNLOCK $${this.marsUnlockCost.toLocaleString()}`,
-                    this.marsUnlocked ? '#fb923c' : ok ? '#2ecc71' : '#94a3b8',
-                    this.marsUnlocked ? '#fb923c' : ok ? '#2ecc71' : '#f87171',
+                    this.marsUnlocked ? 'ENTER' : 'CLEAR EARTH',
+                    this.marsUnlocked ? '#fb923c' : '#94a3b8',
+                    this.marsUnlocked ? '#fb923c' : '#f87171',
+                    26,
+                    24
+                );
+            } else if (p.id === 'saturn') {
+                p.locked = !this.saturnUnlocked;
+                p.pad.material.color.setHex(this.saturnUnlocked ? p.color : 0x92400e);
+                p.planet.material.color.setHex(this.saturnUnlocked ? p.color : 0x78350f);
+                p.planet.material.emissive.setHex(this.saturnUnlocked ? p.emissive : 0x451a03);
+                p.planet.material.emissiveIntensity = this.saturnUnlocked ? 0.48 : 0.2;
+                if (p.saturnRing) {
+                    p.saturnRing.material.color.setHex(this.saturnUnlocked ? 0xfde047 : 0x78350f);
+                    p.saturnRing.material.opacity = this.saturnUnlocked ? 0.85 : 0.35;
+                }
+                drawCardLabel(
+                    p.label,
+                    'WORLD 3: SATURN',
+                    this.saturnUnlocked ? 'ENTER' : 'CLEAR MARS',
+                    this.saturnUnlocked ? '#facc15' : '#94a3b8',
+                    this.saturnUnlocked ? '#facc15' : '#f87171',
                     26,
                     24
                 );
@@ -656,9 +688,9 @@ export class SpaceHubScene {
         this.applyUpgradeStats(playerState);
     }
 
-    enter(playerState, savedUpgrades = null, marsUnlocked = false, savedTools = null) {
+    enter(playerState, savedUpgrades = null, marsUnlocked = false, savedTools = null, saturnUnlocked = false) {
         this.marsUnlocked = Boolean(marsUnlocked);
-        this.marsHoldTimer = 0;
+        this.saturnUnlocked = Boolean(saturnUnlocked);
 
         if (savedUpgrades?.speed) {
             this.upgradeSpots[0].level = Math.min(10, Math.max(1, savedUpgrades.speed));
@@ -741,27 +773,6 @@ export class SpaceHubScene {
         for (const p of this.portals) {
             p.planet.rotation.y += dt * 0.8;
             const d = Math.hypot(playerState.pos.x - p.x, playerState.pos.z - p.z);
-            if (p.id === 'mars' && !this.marsUnlocked) {
-                if (d < p.radius && playerState.money >= this.marsUnlockCost) {
-                    const req = this.getHoldDuration(0);
-                    this.marsHoldTimer += dt;
-                    this.setPortalProgressArc(p, this.marsHoldTimer / req);
-                    if (this.marsHoldTimer >= req) {
-                        this.marsHoldTimer = 0;
-                        this.setPortalProgressArc(p, 0);
-                        this.marsUnlocked = true;
-                        playerState.money -= this.marsUnlockCost;
-                        playPopSound(880, 0.07);
-                        this.spawnFlyingCash(new THREE.Vector3(playerState.pos.x, 1.2, playerState.pos.z), new THREE.Vector3(p.x, 1.5, p.z), 6);
-                        this.onUnlockMars?.();
-                        this.refreshAllLabels(playerState.money);
-                    }
-                } else if (this.marsHoldTimer > 0 || p.progressArc?.visible) {
-                    this.marsHoldTimer = 0;
-                    this.setPortalProgressArc(p, 0);
-                }
-                continue;
-            }
             if (!p.locked && d < p.radius) return this.onEnterLevel(p.id);
         }
 
