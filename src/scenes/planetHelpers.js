@@ -38,6 +38,7 @@ export function decodeBitset(base64, count) {
 export function buildPlanetArena(scene, cfg) {
     const half = cfg.arenaHalfSize;
     const len = half * 2;
+    const style = cfg.fenceStyle || 'wood';
 
     const ground = new THREE.Mesh(
         new THREE.PlaneGeometry(len, len),
@@ -47,13 +48,100 @@ export function buildPlanetArena(scene, cfg) {
     ground.receiveShadow = true;
     scene.add(ground);
 
+    if (style === 'canyon') {
+        const rand = createSeededRandom(9421);
+        const wallGroup = new THREE.Group();
+
+        const baseMat = new THREE.MeshStandardMaterial({
+            color: cfg.wallBaseColor ?? 0x5c2010,
+            roughness: 0.96,
+            flatShading: true
+        });
+        const topMat = new THREE.MeshStandardMaterial({
+            color: cfg.wallTopColor ?? 0x82311a,
+            roughness: 0.94,
+            flatShading: true
+        });
+        const rockGeo = new THREE.DodecahedronGeometry(1, 1);
+
+        // Talus continu placé strictement à l'extérieur de la zone de jeu
+        const baseH = 4.2;
+        const baseThick = 6.0;
+        const bankOffset = half + baseThick * 0.5;
+        const bankH = new THREE.BoxGeometry(len + baseThick * 2, baseH, baseThick);
+        const bankV = new THREE.BoxGeometry(baseThick, baseH, len);
+        for (const [geo, x, z] of [
+            [bankH, 0, -bankOffset],
+            [bankH, 0, bankOffset],
+            [bankV, -bankOffset, 0],
+            [bankV, bankOffset, 0]
+        ]) {
+            const m = new THREE.Mesh(geo, baseMat);
+            m.position.set(x, baseH * 0.5 - 0.1, z);
+            m.receiveShadow = true;
+            wallGroup.add(m);
+        }
+
+        // Blocs rocheux irréguliers décalés vers l'extérieur pour ne couvrir aucun item
+        const step = 3.2;
+        const placeCliffSegment = (pos, wallDir, isXWall) => {
+            const h1 = 5.5 + rand() * 3.8;
+            const along1 = 2.6 + rand() * 1.4;
+            const depth1 = 2.6 + rand() * 1.2;
+            const out1 = half + depth1 * 0.95 + rand() * 0.4;
+            const boulder1 = new THREE.Mesh(rockGeo, baseMat);
+            boulder1.position.set(
+                isXWall ? pos + (rand() - 0.5) * 0.6 : wallDir * out1,
+                h1 * 0.42,
+                isXWall ? wallDir * out1 : pos + (rand() - 0.5) * 0.6
+            );
+            boulder1.scale.set(isXWall ? along1 : depth1, h1 * 0.55, isXWall ? depth1 : along1);
+            boulder1.rotation.set((rand() - 0.5) * 0.25, rand() * Math.PI, (rand() - 0.5) * 0.25);
+            boulder1.castShadow = boulder1.receiveShadow = true;
+            wallGroup.add(boulder1);
+
+            const h2 = 7.5 + rand() * 5.0;
+            const along2 = 3.2 + rand() * 1.8;
+            const depth2 = 3.2 + rand() * 1.4;
+            const out2 = half + 1.8 + depth2 * 0.95 + rand() * 0.5;
+            const boulder2 = new THREE.Mesh(rockGeo, topMat);
+            boulder2.position.set(
+                isXWall ? pos + (rand() - 0.5) * 0.8 : wallDir * out2,
+                h2 * 0.48,
+                isXWall ? wallDir * out2 : pos + (rand() - 0.5) * 0.8
+            );
+            boulder2.scale.set(isXWall ? along2 : depth2, h2 * 0.6, isXWall ? depth2 : along2);
+            boulder2.rotation.set((rand() - 0.5) * 0.3, rand() * Math.PI, (rand() - 0.5) * 0.3);
+            boulder2.castShadow = boulder2.receiveShadow = true;
+            wallGroup.add(boulder2);
+        };
+
+        for (let i = -half - 3; i <= half + 3; i += step) {
+            placeCliffSegment(i, -1, true);
+            placeCliffSegment(i, 1, true);
+            placeCliffSegment(i, -1, false);
+            placeCliffSegment(i, 1, false);
+        }
+
+        scene.add(wallGroup);
+        return;
+    }
+
+    // Clôture en bois standard ou avec portail à droite ('wood' / 'wood_gate')
+    const hasRightGate = style === 'wood_gate';
+    const gateHalfGap = 4.5;
+
     const fence = new THREE.Group();
     const postMat = new THREE.MeshStandardMaterial({ color: cfg.fencePostColor, roughness: 0.8 });
     const railMat = new THREE.MeshStandardMaterial({ color: cfg.fenceRailColor, roughness: 0.75 });
     const postGeo = new THREE.BoxGeometry(0.6, 2.4, 0.6);
 
     for (let i = -half; i <= half; i += 3) {
-        for (const [x, z] of [[i, -half], [i, half], [-half, i], [half, i]]) {
+        const spots = [[i, -half], [i, half], [-half, i]];
+        if (!hasRightGate || Math.abs(i) > gateHalfGap + 0.1) {
+            spots.push([half, i]);
+        }
+        for (const [x, z] of spots) {
             const p = new THREE.Mesh(postGeo, postMat);
             p.position.set(x, 1.2, z);
             p.castShadow = p.receiveShadow = true;
@@ -63,14 +151,92 @@ export function buildPlanetArena(scene, cfg) {
 
     const railH = new THREE.BoxGeometry(len, 0.25, 0.2);
     const railV = new THREE.BoxGeometry(0.2, 0.25, len);
+    const sideSegLen = half - gateHalfGap;
+    const railVGateSeg = hasRightGate ? new THREE.BoxGeometry(0.2, 0.25, sideSegLen) : null;
+
     for (const y of [0.8, 1.8]) {
-        for (const [geo, x, z] of [[railH, 0, -half], [railH, 0, half], [railV, -half, 0], [railV, half, 0]]) {
+        for (const [geo, x, z] of [[railH, 0, -half], [railH, 0, half], [railV, -half, 0]]) {
             const r = new THREE.Mesh(geo, railMat);
             r.position.set(x, y, z);
             r.castShadow = true;
             fence.add(r);
         }
+
+        if (hasRightGate) {
+            for (const zCenter of [-(gateHalfGap + sideSegLen * 0.5), gateHalfGap + sideSegLen * 0.5]) {
+                const r = new THREE.Mesh(railVGateSeg, railMat);
+                r.position.set(half, y, zCenter);
+                r.castShadow = true;
+                fence.add(r);
+            }
+        } else {
+            const r = new THREE.Mesh(railV, railMat);
+            r.position.set(half, y, 0);
+            r.castShadow = true;
+            fence.add(r);
+        }
     }
+
+    if (hasRightGate) {
+        const hingeMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.75, roughness: 0.35 });
+        const bigPostGeo = new THREE.BoxGeometry(0.95, 3.3, 0.95);
+        const capGeo = new THREE.BoxGeometry(1.15, 0.25, 1.15);
+
+        for (const gz of [-gateHalfGap, gateHalfGap]) {
+            const bigPost = new THREE.Mesh(bigPostGeo, postMat);
+            bigPost.position.set(half, 1.65, gz);
+            bigPost.castShadow = bigPost.receiveShadow = true;
+            fence.add(bigPost);
+
+            const cap = new THREE.Mesh(capGeo, railMat);
+            cap.position.set(half, 3.35, gz);
+            cap.castShadow = true;
+            fence.add(cap);
+        }
+
+        const leafWidth = gateHalfGap - 0.35;
+        const buildGateLeaf = (hingeZ, dirZ, openAngle) => {
+            const pivot = new THREE.Group();
+            pivot.position.set(half, 0, hingeZ);
+            pivot.rotation.y = openAngle;
+
+            const stile1 = new THREE.Mesh(new THREE.BoxGeometry(0.22, 2.2, 0.25), postMat);
+            stile1.position.set(0, 1.2, dirZ * 0.2);
+            stile1.castShadow = true;
+            pivot.add(stile1);
+
+            const stile2 = new THREE.Mesh(new THREE.BoxGeometry(0.22, 2.0, 0.25), postMat);
+            stile2.position.set(0, 1.15, dirZ * leafWidth);
+            stile2.castShadow = true;
+            pivot.add(stile2);
+
+            for (const ry of [0.65, 1.35, 2.0]) {
+                const bar = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.22, leafWidth), railMat);
+                bar.position.set(0, ry, dirZ * (leafWidth * 0.5));
+                bar.castShadow = true;
+                pivot.add(bar);
+            }
+
+            const diagLen = Math.hypot(leafWidth * 0.9, 1.25);
+            const diag = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.18, diagLen), railMat);
+            diag.position.set(0, 1.32, dirZ * (leafWidth * 0.5));
+            diag.rotation.x = dirZ * Math.atan2(1.25, leafWidth * 0.9);
+            diag.castShadow = true;
+            pivot.add(diag);
+
+            for (const hy of [0.65, 2.0]) {
+                const hinge = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.14, 0.75), hingeMat);
+                hinge.position.set(0, hy, dirZ * 0.38);
+                pivot.add(hinge);
+            }
+
+            fence.add(pivot);
+        };
+
+        buildGateLeaf(-gateHalfGap, 1, -0.48);
+        buildGateLeaf(gateHalfGap, -1, 0.36);
+    }
+
     scene.add(fence);
 }
 

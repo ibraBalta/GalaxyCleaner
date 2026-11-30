@@ -52,8 +52,11 @@ export class PlanetLevelScene {
             arenaHalfSize: this.arenaHalfSize,
             groundColor: config.groundColor ?? 0x578c46,
             groundRoughness: config.groundRoughness ?? 0.92,
+            fenceStyle: config.fenceStyle ?? 'wood',
             fencePostColor: config.fencePostColor ?? 0x5c3a21,
-            fenceRailColor: config.fenceRailColor ?? 0x7c5030
+            fenceRailColor: config.fenceRailColor ?? 0x7c5030,
+            wallBaseColor: config.wallBaseColor,
+            wallTopColor: config.wallTopColor
         });
         const { holeVoid, holeRim } = buildShipBase(this.scene, {
             basePos: this.basePos,
@@ -443,6 +446,7 @@ export class PlanetLevelScene {
     }
 
     onStepItemPhysics(i, dt, x, y, z, vx, vy, vz, r) { return { x, y, z, vx, vy, vz }; }
+    onPlanetPhysicsPostStep(dt, playerState) {}
     onPlanetUpdate(frameDt, playerState) {}
 
     updateSelling(frameDt, playerState, playerInCircle) {
@@ -722,8 +726,11 @@ export class PlanetLevelScene {
                 this.posX[i] = x; this.posY[i] = y; this.posZ[i] = z;
                 this.velX[i] = vx; this.velY[i] = vy; this.velZ[i] = vz;
             }
+
+            this.onPlanetPhysicsPostStep(dt, playerState);
         }
 
+        this.vehicle.group.position.copy(playerState.pos);
         this.updateAirStreaks(frameDt, playerState);
 
         if (collected) playCollectSound(playerState.cargo);

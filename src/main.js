@@ -116,7 +116,7 @@ async function bootstrap() {
     });
 
     const marsScene = new MarsLevelScene(vehicle, updateHUD, {
-        count: 10000,
+        count: 15000,
         seed: 4242,
         types: [
             { name: 'pyrite', color: 0xf97316, value: 25, weight: 0.6 },
