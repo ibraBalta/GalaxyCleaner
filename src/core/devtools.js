@@ -3,9 +3,11 @@ export function setupDevTools({
                                   savedUpgrades,
                                   savedTools,
                                   setMarsUnlocked,
+                                  setSaturnUnlocked,
                                   hubScene,
                                   earthScene,
                                   marsScene,
+                                  saturnScene,
                                   sdk,
                                   updateHUD,
                                   switchMode
@@ -97,8 +99,9 @@ export function setupDevTools({
 
     function getCurrentPlanetScene() {
         const zoneTitle = document.getElementById('zone-title')?.textContent;
-        if (zoneTitle === 'WORLD 1: EARTH') return earthScene;
-        if (zoneTitle === 'WORLD 2: MARS') return marsScene;
+        if (zoneTitle === 'EARTH') return earthScene;
+        if (zoneTitle === 'MARS') return marsScene;
+        if (zoneTitle === 'SATURN') return saturnScene;
         return null;
     }
 
@@ -217,11 +220,21 @@ export function setupDevTools({
         playerState.cargo = 0;
         earthScene.spawnItems(true);
         if (marsScene) marsScene.spawnItems(true);
+        if (saturnScene) saturnScene.spawnItems(true);
         updateHUD(false);
     });
 
     addBtn('RESET SAVE', '#dc2626', () => {
-        sdk.clearData(['gc_money', 'gc_upgrades', 'gc_tools', 'gc_mars_unlocked', 'gc_world_earth_v1', 'gc_world_mars_v1']);
+        sdk.clearData([
+            'gc_money',
+            'gc_upgrades',
+            'gc_tools',
+            'gc_mars_unlocked',
+            'gc_saturn_unlocked',
+            'gc_world_earth_v1',
+            'gc_world_mars_v1',
+            'gc_world_saturn_v1'
+        ]);
 
         playerState.money = 0;
         playerState.cargo = 0;
@@ -232,6 +245,10 @@ export function setupDevTools({
         if (marsScene) {
             marsScene.cargoItems = [];
             marsScene.spawnItems(true);
+        }
+        if (saturnScene) {
+            saturnScene.cargoItems = [];
+            saturnScene.spawnItems(true);
         }
 
         savedUpgrades.speed = 1;
@@ -257,7 +274,11 @@ export function setupDevTools({
         if (typeof setMarsUnlocked === 'function') {
             setMarsUnlocked(false);
         }
+        if (typeof setSaturnUnlocked === 'function') {
+            setSaturnUnlocked(false);
+        }
         hubScene.marsUnlocked = false;
+        hubScene.saturnUnlocked = false;
 
         for (const spot of hubScene.upgradeSpots) {
             spot.level = 1;

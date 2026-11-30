@@ -125,7 +125,7 @@ export class EarthLevelScene extends PlanetLevelScene {
     }
 
     updateCornMatrices(growth, swayTime = 0) {
-        if (!this.cornSpots) return;
+        if (!this.cornSpots || !this.cornStalkMesh) return;
         const g = Math.max(0.001, growth);
         for (let i = 0; i < this.cornSpots.length; i++) {
             const s = this.cornSpots[i];
@@ -177,6 +177,7 @@ export class EarthLevelScene extends PlanetLevelScene {
     }
 
     bloomCornField(animate = true) {
+        if (!this.cornStalkMesh) return;
         this.cornActive = true;
         for (const m of [this.cornStalkMesh, this.cornLeafMesh, this.cornCobMesh, this.cornTasselMesh]) {
             m.visible = true;

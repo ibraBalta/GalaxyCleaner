@@ -152,9 +152,9 @@ async function bootstrap() {
         sdk.saveData('gc_mars_unlocked', true);
         playPopSound(1100, 0.12);
         setTimeout(() => playPopSound(1380, 0.14), 110);
-        showClearBanner('EARTH CLEARED!', 'WORLD 2: MARS UNLOCKED IN SPACE HUB');
+        showClearBanner('EARTH CLEARED!', 'MARS UNLOCKED');
         if (currentMode === 'earth') {
-            hint.textContent = 'EARTH CLEARED! WORLD 2: MARS UNLOCKED IN SPACE HUB!';
+            hint.textContent = 'EARTH CLEARED! MARS UNLOCKED!';
         }
         try {
             window.CrazyGames?.SDK?.game?.happytime?.();
@@ -170,9 +170,9 @@ async function bootstrap() {
         sdk.saveData('gc_saturn_unlocked', true);
         playPopSound(1150, 0.12);
         setTimeout(() => playPopSound(1450, 0.15), 110);
-        showClearBanner('MARS CLEARED!', 'MARTIANS CELEBRATING • WORLD 3: SATURN UNLOCKED!');
+        showClearBanner('MARS CLEARED!', 'SATURN UNLOCKED');
         if (currentMode === 'mars') {
-            hint.textContent = 'MARS CLEARED! WORLD 3: SATURN UNLOCKED IN SPACE HUB!';
+            hint.textContent = 'MARS CLEARED! SATURN UNLOCKED!';
         }
         try {
             window.CrazyGames?.SDK?.game?.happytime?.();
@@ -222,9 +222,9 @@ async function bootstrap() {
         onWorldCleared: () => {
             playPopSound(1250, 0.15);
             setTimeout(() => playPopSound(1560, 0.16), 120);
-            showClearBanner('SATURN CLEARED!', 'ALL WORLDS COMPLETED!');
+            showClearBanner('SATURN CLEARED!', 'ALL PLANETS COMPLETED!');
             if (currentMode === 'saturn') {
-                hint.textContent = 'SATURN CLEARED! ALL WORLDS COMPLETED!';
+                hint.textContent = 'SATURN CLEARED! ALL PLANETS COMPLETED!';
             }
             try {
                 window.CrazyGames?.SDK?.game?.happytime?.();
@@ -277,40 +277,40 @@ async function bootstrap() {
         } else if (mode === 'earth') {
             activeScene = earthScene;
             earthScene.enter(playerState);
-            elZoneTitle.textContent = 'WORLD 1: EARTH';
+            elZoneTitle.textContent = 'EARTH';
             elCargoBox.classList.remove('hidden');
             elRemainingBox.classList.remove('hidden');
             btnHub.classList.remove('hidden');
             hint.textContent = marsUnlocked
-                ? 'EARTH CLEARED! WORLD 2: MARS UNLOCKED IN SPACE HUB!'
+                ? 'EARTH CLEARED! MARS UNLOCKED!'
                 : playerState.equippedTool === 'twin_fork'
                     ? 'Push ores toward the SPACESHIP ZONE to sell'
                     : 'Vacuum items and return to the SPACESHIP ZONE to sell';
-            sdk.setContext({ zone: 'level_1_earth' });
+            sdk.setContext({ zone: 'earth' });
         } else if (mode === 'mars') {
             activeScene = marsScene;
             marsScene.enter(playerState);
-            elZoneTitle.textContent = 'WORLD 2: MARS';
+            elZoneTitle.textContent = 'MARS';
             elCargoBox.classList.remove('hidden');
             elRemainingBox.classList.remove('hidden');
             btnHub.classList.remove('hidden');
             hint.textContent = saturnUnlocked
-                ? 'MARS CLEARED! WORLD 3: SATURN UNLOCKED IN SPACE HUB!'
+                ? 'MARS CLEARED! SATURN UNLOCKED!'
                 : playerState.equippedTool === 'twin_fork'
                     ? 'Push ores toward the SPACESHIP ZONE to sell'
                     : 'Vacuum items and return to the SPACESHIP ZONE to sell';
-            sdk.setContext({ zone: 'level_2_mars' });
+            sdk.setContext({ zone: 'mars' });
         } else if (mode === 'saturn') {
             activeScene = saturnScene;
             saturnScene.enter(playerState);
-            elZoneTitle.textContent = 'WORLD 3: SATURN';
+            elZoneTitle.textContent = 'SATURN';
             elCargoBox.classList.remove('hidden');
             elRemainingBox.classList.remove('hidden');
             btnHub.classList.remove('hidden');
             hint.textContent = playerState.equippedTool === 'twin_fork'
                 ? 'Push ores toward the SPACESHIP ZONE to sell'
                 : 'Vacuum items and return to the SPACESHIP ZONE to sell';
-            sdk.setContext({ zone: 'level_3_saturn' });
+            sdk.setContext({ zone: 'saturn' });
         }
         updateHUD(false);
     }

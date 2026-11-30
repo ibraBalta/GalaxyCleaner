@@ -9,6 +9,7 @@ import {
     createToolProp,
     createUpgradeArrowProp
 } from './hubBuilders.js';
+import { createRealisticPlanetPortal } from './planetBuilders.js';
 
 export { TOOLS_CONFIG };
 
@@ -47,14 +48,18 @@ export class SpaceHubScene {
 
     setupEnvironment() {
         this.scene.add(new THREE.AmbientLight(0xdbeafe, 1.05));
-        const dir = new THREE.DirectionalLight(0xe0f2fe, 1.65);
+        const dir = new THREE.DirectionalLight(0xe0f2fe, 1.75);
         dir.position.set(20, 38, 22);
         this.scene.add(dir);
+
+        const portalRimLight = new THREE.DirectionalLight(0x93c5fd, 0.95);
+        portalRimLight.position.set(-15, 18, -32);
+        this.scene.add(portalRimLight);
 
         for (const [col, int, dist, x, y, z] of [
             [0x38bdf8, 2.4, 52, -24, 7, 0],
             [0xffffff, 2.8, 42, 24, 5.2, 0],
-            [0x34d399, 2.0, 48, -28, 7, -18],
+            [0x34d399, 2.2, 48, -28, 7, -18],
             [0x93c5fd, 1.6, 44, 0, 10, 4],
             [0x0ea5e9, 2.6, 42, 0, 4, 28]
         ]) {
@@ -71,7 +76,7 @@ export class SpaceHubScene {
                 if (spiral) {
                     const d = Math.random() * 48;
                     const a = (i % 3) * ((Math.PI * 2) / 3) + d * 0.14 + (Math.random() - 0.5) * 0.5;
-                    pos.set([Math.cos(a) * d - 78, -16 + (Math.random() - 0.5) * 3, Math.sin(a) * d - 88], i * 3);
+                    pos.set([Math.cos(a) * d, (Math.random() - 0.5) * 3, Math.sin(a) * d], i * 3);
                     const m = d / 48;
                     col.set([0.4 + m * 0.5, 0.2 + (1 - m) * 0.6, 0.95], i * 3);
                 } else {
@@ -88,6 +93,10 @@ export class SpaceHubScene {
             geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
             geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
             const pts = new THREE.Points(geo, new THREE.PointsMaterial({ size, vertexColors: true, transparent: opacity < 1, opacity }));
+            if (spiral) {
+                pts.position.set(-78, -16, -88);
+                pts.rotation.x = 0.28;
+            }
             this.scene.add(pts);
             return pts;
         };
@@ -391,12 +400,12 @@ export class SpaceHubScene {
         const zPos = -20;
 
         const worlds = [
-            { id: 'earth', name: 'WORLD 1: EARTH', color: 0x2ecc71, emissive: 0x2980b9, locked: false, comingSoon: false },
-            { id: 'mars', name: 'WORLD 2: MARS', color: 0xe67e22, emissive: 0xc0392b, locked: true, comingSoon: false },
-            { id: 'saturn', name: 'WORLD 3: SATURN', color: 0xfacc15, emissive: 0xd97706, locked: true, comingSoon: false, hasRing: true },
+            { id: 'earth', name: 'EARTH', color: 0x2ecc71, emissive: 0x2980b9, locked: false, comingSoon: false },
+            { id: 'mars', name: 'MARS', color: 0xe67e22, emissive: 0xc0392b, locked: true, comingSoon: false },
+            { id: 'saturn', name: 'SATURN', color: 0xfacc15, emissive: 0xd97706, locked: true, comingSoon: false, hasRing: true },
             ...Array.from({ length: 7 }, (_, idx) => ({
                 id: `coming_soon_${idx + 4}`,
-                name: `WORLD ${idx + 4}`,
+                name: 'LOCKED',
                 color: 0x64748b,
                 emissive: 0x334155,
                 locked: true,
@@ -406,88 +415,77 @@ export class SpaceHubScene {
 
         worlds.forEach((cfg, index) => {
             const x = startX + index * spacing;
-            const group = new THREE.Group();
-            group.position.set(x, 0.08, zPos);
 
             if (cfg.comingSoon) {
+                const group = new THREE.Group();
+                group.position.set(x, 0.08, zPos);
+
+                const basePlinth = new THREE.Mesh(
+                    new THREE.CylinderGeometry(2.5, 2.75, 0.1, 36),
+                    new THREE.MeshStandardMaterial({ color: 0x0f172a, metalness: 0.8, roughness: 0.35 })
+                );
+                basePlinth.position.y = 0.05;
+                group.add(basePlinth);
+
                 const pad = new THREE.Mesh(
-                    new THREE.RingGeometry(2.25, 2.75, 40),
-                    new THREE.MeshBasicMaterial({ color: 0x64748b, side: THREE.DoubleSide })
+                    new THREE.RingGeometry(2.2, 2.65, 40),
+                    new THREE.MeshBasicMaterial({ color: 0x475569, side: THREE.DoubleSide })
                 );
                 pad.rotation.x = -Math.PI / 2;
-                pad.position.y = 0.03;
+                pad.position.y = 0.11;
                 group.add(pad);
 
                 const innerDisc = new THREE.Mesh(
-                    new THREE.CircleGeometry(2.22, 40),
+                    new THREE.CircleGeometry(2.18, 40),
                     new THREE.MeshBasicMaterial({ color: 0x1e293b, transparent: true, opacity: 0.85, side: THREE.DoubleSide })
                 );
                 innerDisc.rotation.x = -Math.PI / 2;
-                innerDisc.position.y = 0.02;
+                innerDisc.position.y = 0.105;
                 group.add(innerDisc);
 
                 const label = makeLabelSprite('COMING SOON', '#94a3b8', 512, 110);
                 label.position.set(0, 1.35, 0);
                 label.scale.set(5.4, 1.2, 1);
-                drawCardLabel(label, `WORLD ${index + 1}`, 'COMING SOON', 'rgba(148,163,184,0.28)', '#94a3b8', 24, 24);
+                drawCardLabel(label, 'LOCKED', 'COMING SOON', 'rgba(148,163,184,0.28)', '#94a3b8', 24, 24);
                 group.add(label);
 
                 this.scene.add(group);
                 return;
             }
 
-            const pad = new THREE.Mesh(
-                new THREE.RingGeometry(2.3, 2.8, 40),
-                new THREE.MeshBasicMaterial({ color: cfg.locked ? 0xf97316 : cfg.color, side: THREE.DoubleSide })
-            );
-            pad.rotation.x = -Math.PI / 2;
-            pad.position.y = 0.03;
-            group.add(pad);
+            const portalVisuals = createRealisticPlanetPortal(cfg);
+            const group = portalVisuals.group;
+            group.position.set(x, 0.08, zPos);
 
             const progressArc = new THREE.Mesh(
-                new THREE.RingGeometry(2.3, 2.6, 40, 1, 0, 0.01),
+                new THREE.RingGeometry(2.3, 2.65, 48, 1, 0, 0.01),
                 new THREE.MeshBasicMaterial({ color: 0x2ecc71, side: THREE.DoubleSide })
             );
             progressArc.rotation.x = -Math.PI / 2;
-            progressArc.position.y = 0.05;
+            progressArc.position.y = 0.18;
             progressArc.visible = false;
             group.add(progressArc);
 
-            const planet = new THREE.Mesh(
-                new THREE.IcosahedronGeometry(cfg.hasRing ? 1.15 : 1.4, 2),
-                new THREE.MeshStandardMaterial({
-                    color: cfg.locked ? 0x9a3412 : cfg.color,
-                    emissive: cfg.locked ? 0x7c2d12 : cfg.emissive,
-                    emissiveIntensity: 0.35,
-                    roughness: 0.4
-                })
-            );
-            planet.position.y = 2.45;
-            group.add(planet);
-
-            let saturnRing = null;
-            if (cfg.hasRing) {
-                saturnRing = new THREE.Mesh(
-                    new THREE.RingGeometry(1.45, 2.15, 36),
-                    new THREE.MeshBasicMaterial({
-                        color: 0xfde047,
-                        side: THREE.DoubleSide,
-                        transparent: true,
-                        opacity: 0.85
-                    })
-                );
-                saturnRing.rotation.x = Math.PI * 0.38;
-                saturnRing.rotation.y = 0.25;
-                planet.add(saturnRing);
-            }
-
             const label = makeLabelSprite(cfg.name, '#ffffff', 512, 110);
-            label.position.set(0, 4.6, 0);
+            label.position.set(0, 4.9, 0);
             label.scale.set(6.0, 1.35, 1);
             group.add(label);
 
             this.scene.add(group);
-            this.portals.push({ ...cfg, x, z: zPos, pad, progressArc, planet, saturnRing, label, radius: 2.75 });
+            this.portals.push({
+                ...cfg,
+                x,
+                z: zPos,
+                pad: portalVisuals.pad,
+                progressArc,
+                planet: portalVisuals.planet,
+                clouds: portalVisuals.clouds,
+                saturnRing: portalVisuals.saturnRing,
+                holoOrbitRing: portalVisuals.holoOrbitRing,
+                setUnlockedState: portalVisuals.setUnlockedState,
+                label,
+                radius: 2.75
+            });
         });
     }
 
@@ -601,16 +599,14 @@ export class SpaceHubScene {
         }
         for (const p of this.portals) {
             if (p.id === 'earth') {
-                drawCardLabel(p.label, 'WORLD 1: EARTH', 'ENTER', '#34d399', '#34d399', 26, 24);
+                p.setUnlockedState(true);
+                drawCardLabel(p.label, 'EARTH', 'ENTER', '#34d399', '#34d399', 26, 24);
             } else if (p.id === 'mars') {
                 p.locked = !this.marsUnlocked;
-                p.pad.material.color.setHex(this.marsUnlocked ? p.color : 0xf97316);
-                p.planet.material.color.setHex(this.marsUnlocked ? p.color : 0x9a3412);
-                p.planet.material.emissive.setHex(this.marsUnlocked ? p.emissive : 0x7c2d12);
-                p.planet.material.emissiveIntensity = this.marsUnlocked ? 0.45 : 0.2;
+                p.setUnlockedState(this.marsUnlocked);
                 drawCardLabel(
                     p.label,
-                    'WORLD 2: MARS',
+                    'MARS',
                     this.marsUnlocked ? 'ENTER' : 'CLEAR EARTH',
                     this.marsUnlocked ? '#fb923c' : '#94a3b8',
                     this.marsUnlocked ? '#fb923c' : '#f87171',
@@ -619,17 +615,10 @@ export class SpaceHubScene {
                 );
             } else if (p.id === 'saturn') {
                 p.locked = !this.saturnUnlocked;
-                p.pad.material.color.setHex(this.saturnUnlocked ? p.color : 0x92400e);
-                p.planet.material.color.setHex(this.saturnUnlocked ? p.color : 0x78350f);
-                p.planet.material.emissive.setHex(this.saturnUnlocked ? p.emissive : 0x451a03);
-                p.planet.material.emissiveIntensity = this.saturnUnlocked ? 0.48 : 0.2;
-                if (p.saturnRing) {
-                    p.saturnRing.material.color.setHex(this.saturnUnlocked ? 0xfde047 : 0x78350f);
-                    p.saturnRing.material.opacity = this.saturnUnlocked ? 0.85 : 0.35;
-                }
+                p.setUnlockedState(this.saturnUnlocked);
                 drawCardLabel(
                     p.label,
-                    'WORLD 3: SATURN',
+                    'SATURN',
                     this.saturnUnlocked ? 'ENTER' : 'CLEAR MARS',
                     this.saturnUnlocked ? '#facc15' : '#94a3b8',
                     this.saturnUnlocked ? '#facc15' : '#f87171',
@@ -758,7 +747,7 @@ export class SpaceHubScene {
     update(dt, playerState) {
         this.elapsed += dt;
         if (this.stars) this.stars.rotation.y += dt * 0.008;
-        if (this.galaxy) this.galaxy.rotation.y -= dt * 0.015;
+        if (this.galaxy) this.galaxy.rotation.y = (this.galaxy.rotation.y - dt * 0.025) % (Math.PI * 2);
         this.thrusters.forEach((t, i) => t.scale.setScalar(0.94 + Math.sin(this.elapsed * 14 + i) * 0.06));
         this.holoRings.forEach((h, i) => { h.material.color.setScalar(0.88 + Math.sin(this.elapsed * 4 + i) * 0.12); });
 
@@ -770,8 +759,15 @@ export class SpaceHubScene {
         this.vehicle.group.position.copy(playerState.pos);
         this.vehicle.group.rotation.y = playerState.rotation;
 
-        for (const p of this.portals) {
-            p.planet.rotation.y += dt * 0.8;
+        for (let i = 0; i < this.portals.length; i++) {
+            const p = this.portals[i];
+            p.planet.rotation.y += dt * 0.35;
+            p.planet.position.y = 2.55 + Math.sin(this.elapsed * 1.8 + i * 1.4) * 0.08;
+            if (p.clouds) p.clouds.rotation.y += dt * 0.16;
+            if (p.saturnRing) p.saturnRing.rotation.z += dt * 0.08;
+            if (p.holoOrbitRing) {
+                p.holoOrbitRing.position.y = 0.45 + Math.sin(this.elapsed * 2.2 + i) * 0.14;
+            }
             const d = Math.hypot(playerState.pos.x - p.x, playerState.pos.z - p.z);
             if (!p.locked && d < p.radius) return this.onEnterLevel(p.id);
         }

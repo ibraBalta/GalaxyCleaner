@@ -30,11 +30,9 @@ class CrazyGamesManager {
     }
 
     isMobileOrTablet() {
-        const deviceType = this.systemInfo?.deviceType || window.CrazyGames?.SDK?.user?.systemInfo?.deviceType;
-        if (deviceType) {
-            return deviceType === 'mobile' || deviceType === 'tablet';
-        }
-        return false;
+        const info = this.systemInfo || window.CrazyGames?.SDK?.user?.systemInfo;
+        const deviceType = info?.device?.type || info?.deviceType;
+        return deviceType === 'mobile' || deviceType === 'tablet';
     }
 
     onSettingsChange(callback) {

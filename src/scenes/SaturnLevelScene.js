@@ -44,7 +44,6 @@ export class SaturnLevelScene extends PlanetLevelScene {
     }
 
     setupSaturnSkyAndRings() {
-        // Anneaux géants inclinés dans le ciel
         const ringGroup = new THREE.Group();
         ringGroup.position.set(0, 18, -75);
         ringGroup.rotation.x = 0.42;
@@ -72,7 +71,6 @@ export class SaturnLevelScene extends PlanetLevelScene {
         this.skyRings = ringGroup;
         this.scene.add(ringGroup);
 
-        // Lunes en arrière-plan
         const titan = new THREE.Mesh(
             new THREE.SphereGeometry(9, 24, 24),
             new THREE.MeshStandardMaterial({ color: 0xfbbf24, roughness: 0.85 })
@@ -87,7 +85,6 @@ export class SaturnLevelScene extends PlanetLevelScene {
         enceladus.position.set(68, 26, -85);
         this.scene.add(enceladus);
 
-        // Bandes atmosphériques dorées au sol
         const bandMat = new THREE.MeshBasicMaterial({
             color: 0xfef3c7,
             transparent: true,
@@ -164,7 +161,7 @@ export class SaturnLevelScene extends PlanetLevelScene {
     }
 
     pushInitialItemsOutOfMonoliths() {
-        if (!this.floatingMonoliths.length) return;
+        if (!this.floatingMonoliths?.length) return;
         const limit = this.arenaHalfSize - 1.2;
 
         for (let i = 0; i < this.itemConfig.count; i++) {
@@ -199,7 +196,6 @@ export class SaturnLevelScene extends PlanetLevelScene {
     }
 
     setupWindStreams() {
-        // Tourbillons dorés qui font légèrement léviter et tourner les minerais proches
         const vortexSpots = [
             [-8, 18],
             [20, 4],
@@ -272,6 +268,7 @@ export class SaturnLevelScene extends PlanetLevelScene {
 
     spawnItems(forceFresh = false) {
         super.spawnItems(forceFresh);
+        this.pushInitialItemsOutOfMonoliths?.();
         if (forceFresh) {
             this.harmonyActive = false;
             this.harmonyProgress = 0;
@@ -325,7 +322,6 @@ export class SaturnLevelScene extends PlanetLevelScene {
     }
 
     onStepItemPhysics(i, dt, x, y, z, vx, vy, vz, r) {
-        // Effet vortex doux des courants de Saturne
         for (let w = 0; w < this.windStreams.length; w++) {
             const stream = this.windStreams[w];
             const dx = stream.x - x;
@@ -342,7 +338,6 @@ export class SaturnLevelScene extends PlanetLevelScene {
             }
         }
 
-        // Collisions avec les monolithes
         for (let k = 0; k < this.floatingMonoliths.length; k++) {
             const m = this.floatingMonoliths[k];
             if (y - r >= m.height) continue;

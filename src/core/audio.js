@@ -1,18 +1,8 @@
 import { sdk } from './sdk.js';
 
-const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-const masterGain = audioCtx.createGain();
-const compressor = audioCtx.createDynamicsCompressor();
-
-masterGain.gain.value = 0.75;
-compressor.threshold.value = -16;
-compressor.knee.value = 18;
-compressor.ratio.value = 6;
-compressor.attack.value = 0.003;
-compressor.release.value = 0.12;
-
-masterGain.connect(compressor);
-compressor.connect(audioCtx.destination);
+let audioCtx = null;
+let masterGain = null;
+let compressor = null;
 
 let activeVoices = 0;
 const MAX_VOICES = 8;
@@ -21,21 +11,53 @@ let lastSellTime = 0;
 let comboPitchStep = 0;
 let lastComboTime = 0;
 
+function getAudioGraph() {
+    if (!audioCtx) {
+        const Ctx = window.AudioContext || window.webkitAudioContext;
+        if (!Ctx) return null;
+        audioCtx = new Ctx();
+        masterGain = audioCtx.createGain();
+        compressor = audioCtx.createDynamicsCompressor();
+
+        masterGain.gain.value = (sdk.isMuted || document.hidden) ? 0 : 0.75;
+        compressor.threshold.value = -16;
+        compressor.knee.value = 18;
+        compressor.ratio.value = 6;
+        compressor.attack.value = 0.003;
+        compressor.release.value = 0.12;
+
+        masterGain.connect(compressor);
+        compressor.connect(audioCtx.destination);
+    }
+    return audioCtx;
+}
+
+function syncMasterVolume() {
+    if (!audioCtx || !masterGain) return;
+    const target = (sdk.isMuted || document.hidden) ? 0 : 0.75;
+    masterGain.gain.setTargetAtTime(target, audioCtx.currentTime, 0.02);
+}
+
 async function ensureAudioResumed() {
-    if (audioCtx.state === 'suspended' || audioCtx.state === 'interrupted') {
+    const ctx = getAudioGraph();
+    if (!ctx) return;
+    if (ctx.state === 'suspended' || ctx.state === 'interrupted') {
         try {
-            await audioCtx.resume();
+            await ctx.resume();
         } catch {
             // Ignoré hors geste utilisateur
         }
     }
+    syncMasterVolume();
 }
 
+sdk.onSettingsChange(() => {
+    syncMasterVolume();
+});
+
 document.addEventListener('visibilitychange', () => {
-    if (document.hidden) {
-        masterGain.gain.setTargetAtTime(0, audioCtx.currentTime, 0.02);
-    } else {
-        masterGain.gain.setTargetAtTime(sdk.isMuted ? 0 : 0.75, audioCtx.currentTime, 0.03);
+    syncMasterVolume();
+    if (!document.hidden && audioCtx) {
         ensureAudioResumed();
     }
 });
@@ -44,22 +66,31 @@ window.addEventListener('pointerdown', () => {
     ensureAudioResumed();
 }, { passive: true });
 
+window.addEventListener('keydown', () => {
+    ensureAudioResumed();
+}, { passive: true });
+
 function canPlaySound(minIntervalSec, lastTime) {
     if (sdk.isMuted || document.hidden || activeVoices >= MAX_VOICES) return false;
-    if (audioCtx.state !== 'running') {
+    const ctx = getAudioGraph();
+    if (!ctx) return false;
+    if (ctx.state !== 'running') {
         ensureAudioResumed();
-        if (audioCtx.state !== 'running') return false;
+        if (ctx.state !== 'running') return false;
     }
-    return (audioCtx.currentTime - lastTime) >= minIntervalSec;
+    return (ctx.currentTime - lastTime) >= minIntervalSec;
 }
 
 function triggerTone({ startFreq, endFreq, duration, volume, type = 'sine', filterFreq = 2400 }) {
-    const now = audioCtx.currentTime;
+    const ctx = getAudioGraph();
+    if (!ctx || !masterGain) return;
+
+    const now = ctx.currentTime;
     activeVoices++;
 
-    const osc = audioCtx.createOscillator();
-    const filter = audioCtx.createBiquadFilter();
-    const gain = audioCtx.createGain();
+    const osc = ctx.createOscillator();
+    const filter = ctx.createBiquadFilter();
+    const gain = ctx.createGain();
 
     osc.type = type;
     osc.frequency.setValueAtTime(startFreq, now);
@@ -88,8 +119,8 @@ function triggerTone({ startFreq, endFreq, duration, volume, type = 'sine', filt
 }
 
 export function playCollectSound(cargoCount = 1) {
-    const now = audioCtx.currentTime;
     if (!canPlaySound(0.055, lastCollectTime)) return;
+    const now = audioCtx.currentTime;
     lastCollectTime = now;
 
     if (now - lastComboTime < 0.28) {
@@ -111,9 +142,8 @@ export function playCollectSound(cargoCount = 1) {
 }
 
 export function playSellSound() {
-    const now = audioCtx.currentTime;
     if (!canPlaySound(0.085, lastSellTime)) return;
-    lastSellTime = now;
+    lastSellTime = audioCtx.currentTime;
 
     triggerTone({
         startFreq: 520,
@@ -126,9 +156,8 @@ export function playSellSound() {
 }
 
 export function playPopSound(pitch = 620, volume = 0.05) {
-    const now = audioCtx.currentTime;
     if (!canPlaySound(0.065, lastCollectTime)) return;
-    lastCollectTime = now;
+    lastCollectTime = audioCtx.currentTime;
 
     const safePitch = Math.max(180, Math.min(980, pitch));
     triggerTone({

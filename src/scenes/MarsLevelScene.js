@@ -125,7 +125,6 @@ export class MarsLevelScene extends PlanetLevelScene {
         const neonCyanMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
         const grassMat = new THREE.MeshStandardMaterial({ color: 0x22c55e, roughness: 0.85 });
 
-        // Maisons biodômes martiennes autour de l'arène et sur les zones dégagées
         const houseSpots = [
             [14, 16, 1.15, -0.6],
             [28, -2, 1.0, -1.2],
@@ -144,19 +143,16 @@ export class MarsLevelScene extends PlanetLevelScene {
             house.position.set(hx, 0, hz);
             house.rotation.y = rotY;
 
-            // Socle circulaire
             const base = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 2.9, 0.35, 24), houseWallMat);
             base.position.y = 0.175;
             base.receiveShadow = true;
             house.add(base);
 
-            // Pelouse intérieure
             const lawn = new THREE.Mesh(new THREE.CircleGeometry(2.45, 24), grassMat);
             lawn.rotation.x = -Math.PI / 2;
             lawn.position.y = 0.36;
             house.add(lawn);
 
-            // Habitation centrale
             const pod = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 1.35, 1.35, 16), houseWallMat);
             pod.position.y = 1.0;
             pod.castShadow = true;
@@ -166,7 +162,6 @@ export class MarsLevelScene extends PlanetLevelScene {
             cap.position.y = 1.65;
             house.add(cap);
 
-            // Sas d'entrée lumineux
             const door = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.95, 0.9), houseWallMat);
             door.position.set(0, 0.8, 1.45);
             house.add(door);
@@ -175,7 +170,6 @@ export class MarsLevelScene extends PlanetLevelScene {
             doorGlow.position.set(0, 0.8, 1.91);
             house.add(doorGlow);
 
-            // Dôme transparent protecteur
             const dome = new THREE.Mesh(
                 new THREE.SphereGeometry(2.55, 24, 16, 0, Math.PI * 2, 0, Math.PI * 0.5),
                 domeGlassMat
@@ -192,7 +186,6 @@ export class MarsLevelScene extends PlanetLevelScene {
             this.martianDomes.push({ mesh: house, targetScale: scale });
         }
 
-        // Martiens heureux qui sautent et agitent les bras
         const skinColors = [0x4ade80, 0x2dd4bf, 0xa3e635, 0x38bdf8];
         const suitMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.4 });
         const eyeWhite = new THREE.MeshBasicMaterial({ color: 0xffffff });
@@ -217,20 +210,17 @@ export class MarsLevelScene extends PlanetLevelScene {
             martian.position.set(mx, 0, mz);
             martian.rotation.y = Math.atan2(this.basePos.x - mx, this.basePos.z - mz);
 
-            // Corps
             const body = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.36, 0.72, 12), suitMat);
             body.position.y = 0.56;
             body.castShadow = true;
             martian.add(body);
 
-            // Jambes
             for (const lx of [-0.14, 0.14]) {
                 const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.32, 8), suitMat);
                 leg.position.set(lx, 0.16, 0);
                 martian.add(leg);
             }
 
-            // Tête martienne + antennes
             const head = new THREE.Mesh(new THREE.SphereGeometry(0.36, 16, 14), skinMat);
             head.scale.set(1.12, 0.95, 1.0);
             head.position.y = 1.18;
@@ -246,7 +236,6 @@ export class MarsLevelScene extends PlanetLevelScene {
                 pupil.position.set(ex, 1.2, 0.38);
                 martian.add(pupil);
 
-                // Antenne
                 const stalk = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.03, 0.28, 6), skinMat);
                 stalk.position.set(ex * 1.2, 1.62, 0);
                 stalk.rotation.z = ex > 0 ? -0.25 : 0.25;
@@ -257,7 +246,6 @@ export class MarsLevelScene extends PlanetLevelScene {
                 martian.add(tip);
             }
 
-            // Bras articulés pour lever les bras de joie
             const leftArmPivot = new THREE.Group();
             leftArmPivot.position.set(-0.34, 0.82, 0);
             const leftArm = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.45, 8), skinMat);
@@ -314,6 +302,7 @@ export class MarsLevelScene extends PlanetLevelScene {
     }
 
     spawnMartianColony(animate = true) {
+        if (!this.colonyGroup) return;
         this.colonyActive = true;
         this.colonyGroup.visible = true;
 
@@ -570,7 +559,6 @@ export class MarsLevelScene extends PlanetLevelScene {
     onPlanetUpdate(frameDt) {
         this.ufoTime += frameDt;
 
-        // Animation de croissance et célébration des Martiens
         if (this.colonyActive) {
             if (this.colonyGrowth < 1) {
                 this.colonyGrowth = Math.min(1, this.colonyGrowth + frameDt * 0.75);
@@ -584,7 +572,6 @@ export class MarsLevelScene extends PlanetLevelScene {
                 m.group.position.z = m.baseZ + Math.sin(this.ufoTime * 1.4 + m.phase) * 0.25;
                 m.group.rotation.y += frameDt * 0.8;
 
-                // Bras levés en l'air qui s'agitent de joie
                 const wave = Math.sin(this.ufoTime * 9 + m.phase) * 0.35;
                 m.leftArm.rotation.z = -2.5 + wave;
                 m.rightArm.rotation.z = 2.5 - wave;

@@ -364,6 +364,17 @@ export class PlanetLevelScene {
         } else {
             this.cargoItems = [];
             this.worldClearedTriggered = false;
+            this.worldDirty = false;
+            this.worldSaveTimer = 0;
+            this.saveCooldown = 0;
+            this.sellAccumulator = 0;
+            this.sellInitialCargo = 0;
+            for (const s of this.sellingItems) {
+                this.flyGroup.remove(s.mesh);
+                s.mesh.geometry = null;
+                s.mesh.material.dispose();
+            }
+            this.sellingItems = [];
             this.clearWorldSave();
         }
 
