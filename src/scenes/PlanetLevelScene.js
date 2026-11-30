@@ -64,6 +64,7 @@ export class PlanetLevelScene {
         this.holeVoid = holeVoid;
         this.holeRim = holeRim;
         this.setupItems();
+        this.setupSuctionParticles();
     }
 
     setupLights() {
@@ -77,6 +78,117 @@ export class PlanetLevelScene {
         const d = this.arenaHalfSize + 10;
         Object.assign(dir.shadow.camera, { left: -d, right: d, top: d, bottom: -d });
         this.scene.add(dir);
+    }
+
+    setupSuctionParticles() {
+        this.MAX_AIR_PARTICLES = 140;
+        const geo = new THREE.BoxGeometry(0.055, 0.055, 0.55);
+        const mat = new THREE.MeshBasicMaterial({
+            color: 0xffffff,
+            transparent: true,
+            opacity: 0.65,
+            depthWrite: false
+        });
+        this.airMesh = new THREE.InstancedMesh(geo, mat, this.MAX_AIR_PARTICLES);
+        this.airMesh.frustumCulled = false;
+        this.airMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+        this.scene.add(this.airMesh);
+
+        this.airActive = new Uint8Array(this.MAX_AIR_PARTICLES);
+        this.airStart = new Float32Array(this.MAX_AIR_PARTICLES * 3);
+        this.airProg = new Float32Array(this.MAX_AIR_PARTICLES);
+        this.airSpeed = new Float32Array(this.MAX_AIR_PARTICLES);
+        this.airCursor = 0;
+        this.airSpawnBudget = 0;
+        this.airDummy = new THREE.Object3D();
+        this.airVecStart = new THREE.Vector3();
+        this.airVecTarget = new THREE.Vector3();
+        this.airVecPos = new THREE.Vector3();
+
+        for (let i = 0; i < this.MAX_AIR_PARTICLES; i++) {
+            this.airDummy.position.set(0, -100, 0);
+            this.airDummy.scale.set(0, 0, 0);
+            this.airDummy.updateMatrix();
+            this.airMesh.setMatrixAt(i, this.airDummy.matrix);
+        }
+        this.airMesh.instanceMatrix.needsUpdate = true;
+    }
+
+    spawnAirStreak(x, y, z) {
+        const idx = this.airCursor;
+        this.airCursor = (this.airCursor + 1) % this.MAX_AIR_PARTICLES;
+        this.airActive[idx] = 1;
+        this.airStart[idx * 3] = x + (Math.random() - 0.5) * 0.45;
+        this.airStart[idx * 3 + 1] = y + (Math.random() - 0.5) * 0.25;
+        this.airStart[idx * 3 + 2] = z + (Math.random() - 0.5) * 0.45;
+        this.airProg[idx] = 0;
+        this.airSpeed[idx] = 2.6 + Math.random() * 1.4;
+    }
+
+    updateAirStreaks(dt, playerState) {
+        const is4Way = playerState.equippedTool === '4way_suction';
+        this.airMesh.material.color.setHex(is4Way ? 0xe879f9 : 0xe0f2fe);
+
+        const fwdX = -Math.sin(playerState.rotation);
+        const fwdZ = -Math.cos(playerState.rotation);
+        const rightX = -fwdZ;
+        const rightZ = fwdX;
+        const px = playerState.pos.x;
+        const pz = playerState.pos.z;
+
+        let dirty = false;
+        for (let i = 0; i < this.MAX_AIR_PARTICLES; i++) {
+            if (!this.airActive[i]) continue;
+            dirty = true;
+            this.airProg[i] += dt * this.airSpeed[i];
+
+            if (this.airProg[i] >= 1) {
+                this.airActive[i] = 0;
+                this.airDummy.position.set(0, -100, 0);
+                this.airDummy.scale.set(0, 0, 0);
+                this.airDummy.updateMatrix();
+                this.airMesh.setMatrixAt(i, this.airDummy.matrix);
+                continue;
+            }
+
+            const sx = this.airStart[i * 3];
+            const sy = this.airStart[i * 3 + 1];
+            const sz = this.airStart[i * 3 + 2];
+
+            let tx = px + fwdX * 1.35;
+            let tz = pz + fwdZ * 1.35;
+            if (is4Way) {
+                const relX = sx - px;
+                const relZ = sz - pz;
+                const dFwd = relX * fwdX + relZ * fwdZ;
+                const dRight = relX * rightX + relZ * rightZ;
+                if (Math.abs(dFwd) >= Math.abs(dRight)) {
+                    const sign = dFwd >= 0 ? 1 : -1;
+                    tx = px + fwdX * 1.45 * sign;
+                    tz = pz + fwdZ * 1.45 * sign;
+                } else {
+                    const sign = dRight >= 0 ? 1 : -1;
+                    tx = px + rightX * 1.45 * sign;
+                    tz = pz + rightZ * 1.45 * sign;
+                }
+            }
+
+            const t = this.airProg[i];
+            const ease = t * t;
+            this.airVecStart.set(sx, sy, sz);
+            this.airVecTarget.set(tx, 0.65, tz);
+            this.airVecPos.lerpVectors(this.airVecStart, this.airVecTarget, ease);
+            this.airVecPos.y += Math.sin(t * Math.PI) * 0.22;
+
+            this.airDummy.position.copy(this.airVecPos);
+            this.airDummy.lookAt(this.airVecTarget);
+            const fade = Math.sin(t * Math.PI);
+            this.airDummy.scale.set(fade, fade, 0.5 + fade * 1.1);
+            this.airDummy.updateMatrix();
+            this.airMesh.setMatrixAt(i, this.airDummy.matrix);
+        }
+
+        if (dirty) this.airMesh.instanceMatrix.needsUpdate = true;
     }
 
     getSafeRandomPosition(randFn, limit) {
@@ -316,6 +428,7 @@ export class PlanetLevelScene {
         playerState.cargo = 0;
         this.cargoItems = [];
         this.sellAccumulator = this.sellInitialCargo = 0;
+        this.airActive?.fill(0);
 
         playerState.pos.set(this.basePos.x + 1.8, 0, this.basePos.z + 1.8);
         playerState.vel.set(0, 0, 0);
@@ -443,6 +556,8 @@ export class PlanetLevelScene {
         const forkMinDist = (1.1 + 0.36 * lScale);
         const forkMaxY = 1.35 * (1 + (wScale - 1) * 0.25);
 
+        this.airSpawnBudget = Math.min(8, this.airSpawnBudget + frameDt * 55);
+
         let hudDirty = false;
         let collected = false;
 
@@ -525,6 +640,10 @@ export class PlanetLevelScene {
                 }
 
                 if (inZone) {
+                    if (step === 0 && this.airSpawnBudget >= 1 && Math.random() < 0.08) {
+                        this.airSpawnBudget -= 1;
+                        this.spawnAirStreak(x, y + 0.15, z);
+                    }
                     if (distSq < colRadSq && y < 1.8) {
                         this.active[i] = 0;
                         playerState.cargo++;
@@ -604,6 +723,8 @@ export class PlanetLevelScene {
                 this.velX[i] = vx; this.velY[i] = vy; this.velZ[i] = vz;
             }
         }
+
+        this.updateAirStreaks(frameDt, playerState);
 
         if (collected) playCollectSound(playerState.cargo);
         for (let i = 0; i < count; i++) if (this.active[i]) this.syncInstanceMatrix(i);

@@ -17,9 +17,9 @@ async function bootstrap() {
     const savedUpgrades = sdk.loadData('gc_upgrades', { speed: 1 });
     const rawSavedTools = sdk.loadData('gc_tools', null);
     const savedTools = {
-        owned: { basic_vac: true, ...(rawSavedTools?.owned || {}) },
-        equipped: rawSavedTools?.equipped || 'basic_vac',
-        levels: { basic_vac: 1, '4way_suction': 1, twin_fork: 1, ...(rawSavedTools?.levels || {}) }
+        owned: { twin_fork: true, ...(rawSavedTools?.owned || {}) },
+        equipped: rawSavedTools?.equipped || 'twin_fork',
+        levels: { twin_fork: 1, basic_vac: 1, '4way_suction': 1, ...(rawSavedTools?.levels || {}) }
     };
     let marsUnlocked = Boolean(sdk.loadData('gc_mars_unlocked', false));
 
@@ -27,16 +27,16 @@ async function bootstrap() {
         pos: new THREE.Vector3(),
         vel: new THREE.Vector3(),
         rotation: 0,
-        speed: 18,
+        speed: 14,
         bodyRadius: 1.45,
-        suctionRadius: 6,
-        suctionForce: 55,
-        pushForce: 0,
+        suctionRadius: 0,
+        suctionForce: 0,
+        pushForce: 55,
         pushWidthScale: 1,
         pushLengthScale: 1,
         collectRadius: 1.75,
         cargo: 0,
-        maxCargo: 150,
+        maxCargo: 0,
         money: savedMoney,
         equippedTool: savedTools.equipped
     };
@@ -53,7 +53,6 @@ async function bootstrap() {
     const elCargo = document.getElementById('cargo');
     const elMaxCargo = document.getElementById('max-cargo');
     const elStatSpeed = document.getElementById('stat-speed');
-    const elStatZone = document.getElementById('stat-zone');
     const elStatCap = document.getElementById('stat-cap');
     const elRemaining = document.getElementById('remaining');
     const elCargoBox = document.getElementById('cargo-box');
@@ -91,12 +90,12 @@ async function bootstrap() {
 
     function updateHUD(saveMoney = false) {
         const isFork = playerState.equippedTool === 'twin_fork';
+        const capValue = isFork ? 0 : playerState.maxCargo;
         elMoney.textContent = playerState.money;
         elCargo.textContent = playerState.cargo;
-        elMaxCargo.textContent = isFork ? '∞' : playerState.maxCargo;
+        elMaxCargo.textContent = capValue;
         elStatSpeed.textContent = formatStat(playerState.speed);
-        elStatZone.textContent = formatStat(isFork ? playerState.pushForce : playerState.suctionForce);
-        elStatCap.textContent = isFork ? '∞' : playerState.maxCargo;
+        elStatCap.textContent = capValue;
         const planetScene = getActivePlanetScene();
         if (planetScene) elRemaining.textContent = planetScene.remaining;
         if (saveMoney) sdk.saveData('gc_money', playerState.money);

@@ -219,7 +219,7 @@ export function setupDevTools({
 
         playerState.money = 0;
         playerState.cargo = 0;
-        playerState.equippedTool = 'basic_vac';
+        playerState.equippedTool = 'twin_fork';
 
         earthScene.cargoItems = [];
         earthScene.spawnItems(true);
@@ -232,14 +232,20 @@ export function setupDevTools({
         delete savedUpgrades.suction;
         delete savedUpgrades.capacity;
 
+        const defaultTools = {
+            owned: { twin_fork: true },
+            equipped: 'twin_fork',
+            levels: { twin_fork: 1, basic_vac: 1, '4way_suction': 1 }
+        };
+
         if (savedTools) {
-            savedTools.owned = { basic_vac: true };
-            savedTools.equipped = 'basic_vac';
-            savedTools.levels = { basic_vac: 1, '4way_suction': 1 };
+            savedTools.owned = { ...defaultTools.owned };
+            savedTools.equipped = defaultTools.equipped;
+            savedTools.levels = { ...defaultTools.levels };
         }
-        hubScene.toolsState.owned = { basic_vac: true };
-        hubScene.toolsState.equipped = 'basic_vac';
-        hubScene.toolsState.levels = { basic_vac: 1, '4way_suction': 1 };
+        hubScene.toolsState.owned = { ...defaultTools.owned };
+        hubScene.toolsState.equipped = defaultTools.equipped;
+        hubScene.toolsState.levels = { ...defaultTools.levels };
         hubScene.applyToolState(playerState);
 
         if (typeof setMarsUnlocked === 'function') {

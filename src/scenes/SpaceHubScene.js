@@ -35,9 +35,9 @@ export class SpaceHubScene {
         this.marsHoldTimer = 0;
 
         this.toolsState = {
-            owned: { basic_vac: true },
-            equipped: 'basic_vac',
-            levels: { basic_vac: 1, '4way_suction': 1, twin_fork: 1 }
+            owned: { twin_fork: true },
+            equipped: 'twin_fork',
+            levels: { twin_fork: 1, basic_vac: 1, '4way_suction': 1 }
         };
 
         this.setupEnvironment();
@@ -46,14 +46,14 @@ export class SpaceHubScene {
     }
 
     setupEnvironment() {
-        this.scene.add(new THREE.AmbientLight(0xdbeafe, 0.95));
-        const dir = new THREE.DirectionalLight(0xe0f2fe, 1.45);
+        this.scene.add(new THREE.AmbientLight(0xdbeafe, 1.05));
+        const dir = new THREE.DirectionalLight(0xe0f2fe, 1.65);
         dir.position.set(20, 38, 22);
         this.scene.add(dir);
 
         for (const [col, int, dist, x, y, z] of [
             [0x38bdf8, 2.2, 46, -18, 7, 0],
-            [0xc084fc, 2.2, 46, 21, 7, -2],
+            [0xffffff, 2.8, 34, 19.5, 5.2, 0],
             [0x34d399, 1.8, 38, 0, 7, -18],
             [0x93c5fd, 1.5, 35, 0, 9, 4]
         ]) {
@@ -190,7 +190,7 @@ export class SpaceHubScene {
     setupStations() {
         const speedStation = createPadStation({ x: -20.5, z: -4.0, radius: 2.65, accent: 0xfacc15, labelScale: [6.5, 1.65] });
         const speedProp = createSpeedProp();
-        speedProp.position.y = 1.15;
+        speedProp.position.y = 0.65;
         speedStation.group.add(speedProp);
         this.scene.add(speedStation.group);
 
@@ -207,16 +207,26 @@ export class SpaceHubScene {
             getCost: (lvl) => Math.round(100 * Math.pow(1.70, lvl - 1)),
             progressArc: speedStation.progressArc,
             prop: speedProp,
+            baseY: 0.65,
             labelSprite: speedStation.labelSprite
         });
 
         for (const cfg of TOOLS_CONFIG) {
             const toolSt = createPadStation({ x: cfg.x, z: cfg.z, radius: 2.55, accent: cfg.accent });
             const toolProp = createToolProp(cfg.id);
-            toolProp.position.y = 1.15;
+            toolProp.position.y = 0.62;
             toolSt.group.add(toolProp);
             this.scene.add(toolSt.group);
-            this.toolSpots.push({ ...cfg, radius: 2.55, holdTimer: 0, wasInside: false, progressArc: toolSt.progressArc, prop: toolProp, labelSprite: toolSt.labelSprite });
+            this.toolSpots.push({
+                ...cfg,
+                radius: 2.55,
+                holdTimer: 0,
+                wasInside: false,
+                progressArc: toolSt.progressArc,
+                prop: toolProp,
+                baseY: 0.62,
+                labelSprite: toolSt.labelSprite
+            });
 
             const linkW = Math.abs(cfg.upgradeX - cfg.x) - 2.55 - 2.15 + 0.4;
             if (linkW > 0.2) {
@@ -227,7 +237,7 @@ export class SpaceHubScene {
 
             const upgSt = createPadStation({ x: cfg.upgradeX, z: cfg.upgradeZ, radius: 2.15, accent: cfg.accent, labelY: 3.35, labelScale: [5.6, 1.4] });
             const upgProp = createUpgradeArrowProp(cfg.accent);
-            upgProp.position.y = 1.15;
+            upgProp.position.y = 0.95;
             upgSt.group.add(upgProp);
             this.scene.add(upgSt.group);
             this.toolUpgradeSpots.push({
@@ -241,6 +251,7 @@ export class SpaceHubScene {
                 streakCount: 0,
                 progressArc: upgSt.progressArc,
                 prop: upgProp,
+                baseY: 0.95,
                 labelSprite: upgSt.labelSprite
             });
         }
@@ -341,14 +352,14 @@ export class SpaceHubScene {
         const speedLvl = Math.min(10, Math.max(1, this.upgradeSpots[0]?.level || 1));
         playerState.speed = 14 + 6 * ((speedLvl - 1) / 9);
 
-        const cfg = TOOLS_CONFIG.find((t) => t.id === (this.toolsState.equipped || 'basic_vac')) || TOOLS_CONFIG[0];
+        const cfg = TOOLS_CONFIG.find((t) => t.id === (this.toolsState.equipped || 'twin_fork')) || TOOLS_CONFIG[0];
         const lvl = Math.min(cfg.maxLevel, Math.max(1, this.toolsState.levels[cfg.id] || 1));
         Object.assign(playerState, cfg.getStats(lvl));
         this.vehicle.setForkScale(playerState.pushWidthScale || 1, playerState.pushLengthScale || 1);
     }
 
     applyToolState(playerState) {
-        const activeTool = this.toolsState.equipped || 'basic_vac';
+        const activeTool = this.toolsState.equipped || 'twin_fork';
         this.toolsState.equipped = activeTool;
         playerState.equippedTool = activeTool;
         this.vehicle.setEquippedTool(activeTool);
@@ -362,9 +373,9 @@ export class SpaceHubScene {
         if (savedUpgrades?.speed) {
             this.upgradeSpots[0].level = Math.min(10, Math.max(1, savedUpgrades.speed));
         }
-        this.toolsState.owned = { basic_vac: true, ...(savedTools?.owned || {}) };
-        this.toolsState.equipped = this.toolsState.owned[savedTools?.equipped] ? savedTools.equipped : 'basic_vac';
-        this.toolsState.levels = { basic_vac: 1, '4way_suction': 1, twin_fork: 1, ...(savedTools?.levels || {}) };
+        this.toolsState.owned = { twin_fork: true, ...(savedTools?.owned || {}) };
+        this.toolsState.equipped = this.toolsState.owned[savedTools?.equipped] ? savedTools.equipped : 'twin_fork';
+        this.toolsState.levels = { twin_fork: 1, basic_vac: 1, '4way_suction': 1, ...(savedTools?.levels || {}) };
 
         this.applyToolState(playerState);
         playerState.pos.set(0, 0.08, 7);
@@ -464,13 +475,13 @@ export class SpaceHubScene {
 
         for (const s of this.upgradeSpots) {
             s.prop.rotation.y += dt * 1.6;
-            s.prop.position.y = 1.15 + Math.sin(this.elapsed * 3 + s.z) * 0.14;
+            s.prop.position.y = (s.baseY ?? 0.65) + Math.sin(this.elapsed * 3 + s.z) * 0.12;
             this.processLevelSpot(s, dt, playerState, true, () => s.level, (v) => { s.level = v; }, () => this.onProgressChanged(this.getUpgradesMap()));
         }
 
         for (const s of this.toolSpots) {
             s.prop.rotation.y += dt * 1.6;
-            s.prop.position.y = 1.15 + Math.sin(this.elapsed * 3 + s.z) * 0.14;
+            s.prop.position.y = (s.baseY ?? 0.62) + Math.sin(this.elapsed * 3 + s.z) * 0.12;
             const inside = Math.hypot(playerState.pos.x - s.x, playerState.pos.z - s.z) < s.radius;
             const owned = Boolean(this.toolsState.owned[s.id]);
 
@@ -506,7 +517,7 @@ export class SpaceHubScene {
 
         for (const u of this.toolUpgradeSpots) {
             u.prop.rotation.y += dt * 1.8;
-            u.prop.position.y = 1.15 + Math.sin(this.elapsed * 3.4 + u.z) * 0.14;
+            u.prop.position.y = (u.baseY ?? 0.95) + Math.sin(this.elapsed * 3.4 + u.z) * 0.12;
             this.processLevelSpot(
                 u,
                 dt,
