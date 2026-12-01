@@ -29,6 +29,6 @@ export function createDefaultToolsState() {
     return {
         owned: { twin_fork: true },
         equipped: 'twin_fork',
-        levels: { twin_fork: 1, basic_vac: 1, '4way_suction': 1 }
+        levels: { twin_fork: 1, basic_vac: 1, '4way_suction': 1, bazooka: 1 }
     };
 }

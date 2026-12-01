@@ -3,11 +3,14 @@ import { sdk } from './sdk.js';
 let audioCtx = null;
 let masterGain = null;
 let compressor = null;
+let noiseBuffer = null;
 
 let activeVoices = 0;
-const MAX_VOICES = 8;
+const MAX_VOICES = 12;
 let lastCollectTime = 0;
 let lastSellTime = 0;
+let lastBazookaShotTime = 0;
+let lastBazookaExplosionTime = 0;
 let comboPitchStep = 0;
 let lastComboTime = 0;
 
@@ -30,6 +33,18 @@ function getAudioGraph() {
         compressor.connect(audioCtx.destination);
     }
     return audioCtx;
+}
+
+function getNoiseBuffer(ctx) {
+    if (!noiseBuffer) {
+        const length = ctx.sampleRate * 1.5;
+        noiseBuffer = ctx.createBuffer(1, length, ctx.sampleRate);
+        const data = noiseBuffer.getChannelData(0);
+        for (let i = 0; i < length; i++) {
+            data[i] = Math.random() * 2 - 1;
+        }
+    }
+    return noiseBuffer;
 }
 
 function syncMasterVolume() {
@@ -70,8 +85,8 @@ window.addEventListener('keydown', () => {
     ensureAudioResumed();
 }, { passive: true });
 
-function canPlaySound(minIntervalSec, lastTime) {
-    if (sdk.isMuted || document.hidden || activeVoices >= MAX_VOICES) return false;
+function canPlaySound(minIntervalSec, lastTime, requiredVoices = 1) {
+    if (sdk.isMuted || document.hidden || (activeVoices + requiredVoices) > MAX_VOICES) return false;
     const ctx = getAudioGraph();
     if (!ctx) return false;
     if (ctx.state !== 'running') {
@@ -94,7 +109,7 @@ function triggerTone({ startFreq, endFreq, duration, volume, type = 'sine', filt
 
     osc.type = type;
     osc.frequency.setValueAtTime(startFreq, now);
-    osc.frequency.exponentialRampToValueAtTime(Math.max(40, endFreq), now + duration);
+    osc.frequency.exponentialRampToValueAtTime(Math.max(25, endFreq), now + duration);
 
     filter.type = 'lowpass';
     filter.frequency.setValueAtTime(filterFreq, now);
@@ -116,6 +131,41 @@ function triggerTone({ startFreq, endFreq, duration, volume, type = 'sine', filt
 
     osc.start(now);
     osc.stop(now + duration + 0.01);
+}
+
+function triggerNoise({ startFilterFreq, endFilterFreq, duration, volume, filterType = 'lowpass', q = 1.0 }) {
+    const ctx = getAudioGraph();
+    if (!ctx || !masterGain) return;
+
+    const now = ctx.currentTime;
+    activeVoices++;
+
+    const src = ctx.createBufferSource();
+    src.buffer = getNoiseBuffer(ctx);
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = filterType;
+    filter.Q.value = q;
+    filter.frequency.setValueAtTime(startFilterFreq, now);
+    filter.frequency.exponentialRampToValueAtTime(Math.max(40, endFilterFreq), now + duration);
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(volume, now + Math.min(0.01, duration * 0.15));
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(masterGain);
+
+    src.onended = () => {
+        activeVoices = Math.max(0, activeVoices - 1);
+        src.disconnect();
+        filter.disconnect();
+        gain.disconnect();
+    };
+
+    src.start(now, Math.random() * 0.5, duration + 0.02);
 }
 
 export function playCollectSound(cargoCount = 1) {
@@ -167,5 +217,60 @@ export function playPopSound(pitch = 620, volume = 0.05) {
         volume: Math.min(0.07, volume),
         type: 'sine',
         filterFreq: 1900
+    });
+}
+
+export function playBazookaShotSound() {
+    if (!canPlaySound(0.12, lastBazookaShotTime, 2)) return;
+    lastBazookaShotTime = audioCtx.currentTime;
+
+    triggerTone({
+        startFreq: 190,
+        endFreq: 48,
+        duration: 0.18,
+        volume: 0.09,
+        type: 'triangle',
+        filterFreq: 650
+    });
+
+    triggerNoise({
+        startFilterFreq: 1600,
+        endFilterFreq: 320,
+        duration: 0.24,
+        volume: 0.085,
+        filterType: 'bandpass',
+        q: 1.4
+    });
+}
+
+export function playBazookaExplosionSound() {
+    if (!canPlaySound(0.14, lastBazookaExplosionTime, 3)) return;
+    lastBazookaExplosionTime = audioCtx.currentTime;
+
+    triggerTone({
+        startFreq: 120,
+        endFreq: 26,
+        duration: 0.45,
+        volume: 0.16,
+        type: 'sine',
+        filterFreq: 320
+    });
+
+    triggerTone({
+        startFreq: 85,
+        endFreq: 32,
+        duration: 0.34,
+        volume: 0.11,
+        type: 'sawtooth',
+        filterFreq: 240
+    });
+
+    triggerNoise({
+        startFilterFreq: 1100,
+        endFilterFreq: 110,
+        duration: 0.52,
+        volume: 0.15,
+        filterType: 'lowpass',
+        q: 0.8
     });
 }

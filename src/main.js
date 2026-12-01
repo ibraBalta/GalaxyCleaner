@@ -43,6 +43,9 @@ async function bootstrap() {
         pushForce: 55,
         pushWidthScale: 1,
         pushLengthScale: 1,
+        bazookaRange: 0,
+        bazookaFireRate: 0,
+        bazookaExplosionRadius: 0,
         collectRadius: 1.75,
         cargo: 0,
         maxCargo: 0,
@@ -201,9 +204,13 @@ async function bootstrap() {
     );
 
     function getToolHint() {
-        return playerState.equippedTool === 'twin_fork'
-            ? 'Push ores toward the SPACESHIP ZONE to sell'
-            : 'Vacuum items and return to the SPACESHIP ZONE to sell';
+        if (playerState.equippedTool === 'twin_fork') {
+            return 'Push ores toward the SPACESHIP ZONE to sell';
+        }
+        if (playerState.equippedTool === 'bazooka') {
+            return 'Auto-fires rockets at clusters ahead • Return to SPACESHIP ZONE to sell';
+        }
+        return 'Vacuum items and return to the SPACESHIP ZONE to sell';
     }
 
     function switchMode(mode) {

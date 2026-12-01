@@ -1,5 +1,10 @@
 import * as THREE from 'three';
-import { playCollectSound, playSellSound } from '../../../core/audio.js';
+import {
+    playCollectSound,
+    playSellSound,
+    playBazookaShotSound,
+    playBazookaExplosionSound
+} from '../../../core/audio.js';
 import { sdk } from '../../../core/sdk.js';
 import { SuctionStreaks } from '../../../effects/SuctionStreaks.js';
 import { encodeBitset, decodeBitset } from '../../../utils/bitset.js';
@@ -58,6 +63,17 @@ export class PlanetLevelScene {
         this.holeOpenProgress = 0;
         this._cachedPiles = [];
         this._cachedFurrowSpots = null;
+
+        this.bazookaCooldown = 0;
+        this.bazookaRockets = [];
+        this.bazookaExplosions = [];
+        this.rocketBodyGeo = new THREE.CylinderGeometry(0.11, 0.13, 0.75, 10);
+        this.rocketBodyGeo.rotateX(Math.PI / 2);
+        this.rocketHeadGeo = new THREE.ConeGeometry(0.15, 0.3, 10);
+        this.rocketHeadGeo.rotateX(-Math.PI / 2);
+        this.explosionSphereGeo = new THREE.SphereGeometry(1, 20, 14);
+        this.explosionRingGeo = new THREE.RingGeometry(0.78, 1.0, 32);
+        this.explosionRingGeo.rotateX(-Math.PI / 2);
 
         this.setupLights();
         buildPlanetArena(this.scene, {
@@ -325,11 +341,260 @@ export class PlanetLevelScene {
         });
     }
 
+    clearBazookaEffects() {
+        this.bazookaCooldown = 0;
+        for (const r of this.bazookaRockets) {
+            this.scene.remove(r.group);
+            r.bodyMat.dispose();
+            r.headMat.dispose();
+        }
+        this.bazookaRockets = [];
+
+        for (const e of this.bazookaExplosions) {
+            this.scene.remove(e.group);
+            e.sphereMat.dispose();
+            e.ringMat.dispose();
+        }
+        this.bazookaExplosions = [];
+    }
+
+    spawnBazookaRocket(origin, targetPos, explosionRadius) {
+        const group = new THREE.Group();
+        group.position.copy(origin);
+        group.lookAt(targetPos);
+
+        const bodyMat = new THREE.MeshStandardMaterial({
+            color: 0x334155,
+            metalness: 0.65,
+            roughness: 0.3
+        });
+        const headMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
+
+        const body = new THREE.Mesh(this.rocketBodyGeo, bodyMat);
+        const head = new THREE.Mesh(this.rocketHeadGeo, headMat);
+        head.position.z = -0.5;
+        group.add(body, head);
+        this.scene.add(group);
+
+        const dir = targetPos.clone().sub(origin);
+        const maxDist = Math.max(0.5, dir.length());
+        dir.normalize();
+
+        this.bazookaRockets.push({
+            group,
+            bodyMat,
+            headMat,
+            dir,
+            speed: 36,
+            traveled: 0,
+            maxDist,
+            explosionRadius
+        });
+        playBazookaShotSound();
+    }
+
+    detonateBazooka(impactPos, explosionRadius, playerState) {
+        const count = this.itemConfig.count;
+        const expRadSq = explosionRadius * explosionRadius;
+        const baseRadSq = this.baseRadius * this.baseRadius;
+        let collectedCount = 0;
+        let matrixDirty = false;
+
+        for (let i = 0; i < count; i++) {
+            if (!this.active[i]) continue;
+            const ix = this.posX[i];
+            const iy = this.posY[i];
+            const iz = this.posZ[i];
+
+            const bdx = ix - this.basePos.x;
+            const bdz = iz - this.basePos.z;
+            if (bdx * bdx + bdz * bdz < baseRadSq) continue;
+
+            const dx = ix - impactPos.x;
+            const dz = iz - impactPos.z;
+            const distSq = dx * dx + dz * dz;
+
+            if (distSq <= expRadSq && iy < 6.0) {
+                if (playerState.cargo < playerState.maxCargo) {
+                    this.active[i] = 0;
+                    playerState.cargo++;
+                    this.cargoItems.push({
+                        idx: i,
+                        value: this.valueArr[i],
+                        color: this.colorHexArr[i]
+                    });
+                    this.remaining--;
+                    collectedCount++;
+                    matrixDirty = true;
+                    this.syncInstanceMatrix(i);
+                } else {
+                    const dist = Math.sqrt(distSq) || 0.001;
+                    this.velX[i] += (dx / dist) * 16;
+                    this.velY[i] += 7.5;
+                    this.velZ[i] += (dz / dist) * 16;
+                }
+            }
+        }
+
+        if (collectedCount > 0) {
+            this.worldDirty = true;
+            playCollectSound(playerState.cargo);
+            this.onHUDChange(false);
+        }
+        if (matrixDirty) {
+            this.instancedItems.instanceMatrix.needsUpdate = true;
+        }
+
+        const group = new THREE.Group();
+        group.position.set(impactPos.x, Math.max(0.35, impactPos.y), impactPos.z);
+
+        const sphereMat = new THREE.MeshBasicMaterial({
+            color: 0xf97316,
+            transparent: true,
+            opacity: 0.78
+        });
+        const sphere = new THREE.Mesh(this.explosionSphereGeo, sphereMat);
+
+        const ringMat = new THREE.MeshBasicMaterial({
+            color: 0xfacc15,
+            transparent: true,
+            opacity: 0.9,
+            side: THREE.DoubleSide
+        });
+        const ring = new THREE.Mesh(this.explosionRingGeo, ringMat);
+        ring.position.y = -group.position.y + 0.08;
+
+        group.add(sphere, ring);
+        this.scene.add(group);
+
+        this.bazookaExplosions.push({
+            group,
+            sphere,
+            ring,
+            sphereMat,
+            ringMat,
+            maxRadius: explosionRadius,
+            elapsed: 0,
+            duration: 0.42
+        });
+
+        playBazookaExplosionSound();
+    }
+
+    updateBazooka(frameDt, playerState) {
+        const count = this.itemConfig.count;
+
+        for (let i = this.bazookaRockets.length - 1; i >= 0; i--) {
+            const r = this.bazookaRockets[i];
+            const step = r.speed * frameDt;
+            r.group.position.addScaledVector(r.dir, step);
+            r.traveled += step;
+
+            let hit = r.traveled >= r.maxDist || r.group.position.y <= 0.25;
+            if (!hit && r.traveled > 1.2) {
+                const rx = r.group.position.x;
+                const rz = r.group.position.z;
+                for (let j = 0; j < count; j++) {
+                    if (!this.active[j]) continue;
+                    const dx = this.posX[j] - rx;
+                    const dz = this.posZ[j] - rz;
+                    const hitRad = this.radiusArr[j] + 0.45;
+                    if (dx * dx + dz * dz <= hitRad * hitRad && this.posY[j] < 2.2) {
+                        hit = true;
+                        break;
+                    }
+                }
+            }
+
+            if (hit) {
+                const impactPos = r.group.position.clone();
+                this.scene.remove(r.group);
+                r.bodyMat.dispose();
+                r.headMat.dispose();
+                this.bazookaRockets.splice(i, 1);
+                this.detonateBazooka(impactPos, r.explosionRadius, playerState);
+            }
+        }
+
+        for (let i = this.bazookaExplosions.length - 1; i >= 0; i--) {
+            const e = this.bazookaExplosions[i];
+            e.elapsed += frameDt;
+            const t = Math.min(1, e.elapsed / e.duration);
+            const easeOut = 1 - Math.pow(1 - t, 3);
+            const curRadius = Math.max(0.25, e.maxRadius * easeOut);
+
+            e.sphere.scale.setScalar(curRadius * 0.72);
+            e.ring.scale.setScalar(curRadius);
+            e.sphereMat.opacity = 0.78 * (1 - t);
+            e.ringMat.opacity = 0.9 * (1 - t);
+
+            if (t >= 1) {
+                this.scene.remove(e.group);
+                e.sphereMat.dispose();
+                e.ringMat.dispose();
+                this.bazookaExplosions.splice(i, 1);
+            }
+        }
+
+        if (playerState.equippedTool !== 'bazooka') return;
+        this.bazookaCooldown = Math.max(0, this.bazookaCooldown - frameDt);
+
+        if (this.bazookaCooldown > 0 || playerState.cargo >= playerState.maxCargo) return;
+
+        const range = playerState.bazookaRange || 16;
+        const rangeSq = range * range;
+        const baseRadSq = this.baseRadius * this.baseRadius;
+        const fwdX = -Math.sin(playerState.rotation);
+        const fwdZ = -Math.cos(playerState.rotation);
+        const minConeDot = Math.cos((Math.PI * 0.34) * 0.5);
+
+        let bestIdx = -1;
+        let bestDistSq = rangeSq;
+
+        for (let i = 0; i < count; i++) {
+            if (!this.active[i]) continue;
+            const ix = this.posX[i];
+            const iz = this.posZ[i];
+
+            const bdx = ix - this.basePos.x;
+            const bdz = iz - this.basePos.z;
+            if (bdx * bdx + bdz * bdz < baseRadSq) continue;
+
+            const dx = ix - playerState.pos.x;
+            const dz = iz - playerState.pos.z;
+            const distSq = dx * dx + dz * dz;
+            if (distSq < 1.5 || distSq > bestDistSq) continue;
+
+            const dist = Math.sqrt(distSq);
+            const dot = (dx * fwdX + dz * fwdZ) / dist;
+            if (dot >= minConeDot) {
+                bestDistSq = distSq;
+                bestIdx = i;
+            }
+        }
+
+        if (bestIdx !== -1) {
+            const muzzle = new THREE.Vector3(
+                playerState.pos.x + fwdX * 1.65,
+                0.98,
+                playerState.pos.z + fwdZ * 1.65
+            );
+            const target = new THREE.Vector3(
+                this.posX[bestIdx],
+                Math.max(0.3, this.posY[bestIdx]),
+                this.posZ[bestIdx]
+            );
+            this.spawnBazookaRocket(muzzle, target, playerState.bazookaExplosionRadius || 5.5);
+            this.bazookaCooldown = 1 / Math.max(0.1, playerState.bazookaFireRate || 0.75);
+        }
+    }
+
     enter(playerState) {
         playerState.cargo = 0;
         this.cargoItems = [];
         this.sellAccumulator = this.sellInitialCargo = 0;
         this.suctionStreaks?.reset();
+        this.clearBazookaEffects();
 
         playerState.pos.set(this.basePos.x + 1.8, 0, this.basePos.z + 1.8);
         playerState.vel.set(0, 0, 0);
@@ -449,6 +714,7 @@ export class PlanetLevelScene {
 
         const inBase = Math.hypot(playerState.pos.x - this.basePos.x, playerState.pos.z - this.basePos.z) < this.baseRadius;
         this.updateSelling(frameDt, playerState, inBase);
+        this.updateBazooka(frameDt, playerState);
 
         const subSteps = 2;
         const dt = frameDt / subSteps;

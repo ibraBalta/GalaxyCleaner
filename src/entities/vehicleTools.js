@@ -114,6 +114,79 @@ export function buildVehicleToolVisuals(toolVisualGroup, equippedTool, skin, pus
         return forkGroup;
     }
 
+    if (equippedTool === 'bazooka') {
+        const bazookaGroup = new THREE.Group();
+        bazookaGroup.position.set(0, 0.92, -0.35);
+
+        const tubeMat = new THREE.MeshStandardMaterial({
+            color: 0x334155,
+            metalness: 0.72,
+            roughness: 0.28
+        });
+        const bandMat = new THREE.MeshStandardMaterial({
+            color: 0xef4444,
+            emissive: 0x991b1b,
+            emissiveIntensity: 0.4,
+            metalness: 0.45,
+            roughness: 0.3
+        });
+        const warheadMat = new THREE.MeshBasicMaterial({
+            color: 0xf97316
+        });
+
+        const pylon = new THREE.Mesh(
+            new THREE.BoxGeometry(0.28, 0.42, 0.42),
+            tubeMat
+        );
+        pylon.position.set(0, -0.2, 0.15);
+        pylon.castShadow = true;
+        bazookaGroup.add(pylon);
+
+        const barrel = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.22, 0.22, 1.85, 16),
+            tubeMat
+        );
+        barrel.rotation.x = Math.PI / 2;
+        barrel.position.set(0, 0.08, -0.35);
+        barrel.castShadow = true;
+        bazookaGroup.add(barrel);
+
+        const frontBell = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.28, 0.23, 0.26, 16),
+            bandMat
+        );
+        frontBell.rotation.x = Math.PI / 2;
+        frontBell.position.set(0, 0.08, -1.25);
+        frontBell.castShadow = true;
+        bazookaGroup.add(frontBell);
+
+        const rearBell = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.21, 0.27, 0.22, 16),
+            bandMat
+        );
+        rearBell.rotation.x = Math.PI / 2;
+        rearBell.position.set(0, 0.08, 0.55);
+        bazookaGroup.add(rearBell);
+
+        const warhead = new THREE.Mesh(
+            new THREE.ConeGeometry(0.16, 0.32, 14),
+            warheadMat
+        );
+        warhead.rotation.x = -Math.PI / 2;
+        warhead.position.set(0, 0.08, -1.36);
+        bazookaGroup.add(warhead);
+
+        const sight = new THREE.Mesh(
+            new THREE.BoxGeometry(0.14, 0.18, 0.34),
+            bandMat
+        );
+        sight.position.set(0.24, 0.24, -0.45);
+        bazookaGroup.add(sight);
+
+        toolVisualGroup.add(bazookaGroup);
+        return null;
+    }
+
     const frontArm = new THREE.Mesh(
         new THREE.BoxGeometry(0.38, 0.24, 0.6),
         nozzleMat

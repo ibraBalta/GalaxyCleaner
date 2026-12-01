@@ -127,6 +127,27 @@ export class JupiterLevelScene extends PlanetLevelScene {
         }
     }
 
+    detonateBazooka(impactPos, explosionRadius, playerState) {
+        const prevRemaining = this.remaining;
+        super.detonateBazooka(impactPos, explosionRadius, playerState);
+
+        const expRadSq = (explosionRadius + 1.5) ** 2;
+        for (let i = 0; i < this.itemConfig.count; i++) {
+            if (!this.active[i]) {
+                this.itemAwake[i] = 0;
+                continue;
+            }
+            const dx = this.posX[i] - impactPos.x;
+            const dz = this.posZ[i] - impactPos.z;
+            if (dx * dx + dz * dz <= expRadSq) {
+                this.itemAwake[i] = 1;
+            }
+        }
+        if (this.remaining !== prevRemaining) {
+            this.instancedItems.instanceMatrix.needsUpdate = true;
+        }
+    }
+
     update(frameDt, playerState) {
         if (this.moons) {
             this.moons.rotation.y += frameDt * 0.015;
@@ -142,6 +163,7 @@ export class JupiterLevelScene extends PlanetLevelScene {
 
         const inBase = Math.hypot(playerState.pos.x - this.basePos.x, playerState.pos.z - this.basePos.z) < this.baseRadius;
         this.updateSelling(frameDt, playerState, inBase);
+        this.updateBazooka(frameDt, playerState);
 
         const subSteps = 2;
         const dt = frameDt / subSteps;
@@ -166,7 +188,12 @@ export class JupiterLevelScene extends PlanetLevelScene {
         const forkMinDist = 1.1 + 0.36 * lScale;
         const forkMaxY = 1.35 * (1 + (wScale - 1) * 0.25);
 
-        const activeZoneR = Math.max(playerState.suctionRadius || 0, forkFrontDist + 4, 14);
+        const activeZoneR = Math.max(
+            playerState.suctionRadius || 0,
+            forkFrontDist + 4,
+            playerState.bazookaRange || 0,
+            14
+        );
         const activeZoneRSq = activeZoneR * activeZoneR;
 
         this.suctionStreaks.addBudget(frameDt);

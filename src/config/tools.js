@@ -19,7 +19,10 @@ export const TOOLS_CONFIG = [
                 pushForce: 55 + t * 75,
                 pushWidthScale: 1 + t * 1.35,
                 pushLengthScale: 1 + t * 0.25,
-                maxCargo: 0
+                maxCargo: 0,
+                bazookaRange: 0,
+                bazookaFireRate: 0,
+                bazookaExplosionRadius: 0
             };
         }
     },
@@ -42,7 +45,10 @@ export const TOOLS_CONFIG = [
                 pushForce: 0,
                 pushWidthScale: 1,
                 pushLengthScale: 1,
-                maxCargo: Math.round(500 + t * 1000)
+                maxCargo: Math.round(500 + t * 1000),
+                bazookaRange: 0,
+                bazookaFireRate: 0,
+                bazookaExplosionRadius: 0
             };
         }
     },
@@ -65,7 +71,36 @@ export const TOOLS_CONFIG = [
                 pushForce: 0,
                 pushWidthScale: 1,
                 pushLengthScale: 1,
-                maxCargo: Math.round(2000 + t * 2000)
+                maxCargo: Math.round(2000 + t * 2000),
+                bazookaRange: 0,
+                bazookaFireRate: 0,
+                bazookaExplosionRadius: 0
+            };
+        }
+    },
+    {
+        id: 'bazooka',
+        title: 'BAZOOKA',
+        cost: 1000000,
+        x: 18.0,
+        z: 23.5,
+        upgradeX: 24.8,
+        upgradeZ: 23.5,
+        accent: 0xef4444,
+        maxLevel: 5,
+        getUpgradeCost: (lvl) => Math.round(250000 * Math.pow(10, (lvl - 1) / 3)),
+        getStats: (lvl) => {
+            const t = (Math.min(5, Math.max(1, lvl)) - 1) / 4;
+            return {
+                suctionRadius: 0,
+                suctionForce: 0,
+                pushForce: 0,
+                pushWidthScale: 1,
+                pushLengthScale: 1,
+                maxCargo: Math.round(5000 + t * 5000),
+                bazookaRange: 16 + t * 14,
+                bazookaFireRate: 0.75 + t * 1.25,
+                bazookaExplosionRadius: 5.5 + t * 5.0
             };
         }
     }
