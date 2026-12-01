@@ -1,15 +1,16 @@
 import * as THREE from 'three';
-import { playCollectSound, playSellSound } from '../core/audio.js';
-import { sdk } from '../core/sdk.js';
-import { encodeBitset, decodeBitset, buildPlanetArena, buildShipBase } from './planetHelpers.js';
-
-function deterministic01(n) {
-    let x = Math.imul((n + 1) ^ 0x9e3779b9, 0x85ebca6b) >>> 0;
-    x ^= x >>> 13;
-    x = Math.imul(x, 0xc2b2ae35) >>> 0;
-    x ^= x >>> 16;
-    return (x >>> 0) / 4294967296;
-}
+import { playCollectSound, playSellSound } from '../../../core/audio.js';
+import { sdk } from '../../../core/sdk.js';
+import { SuctionStreaks } from '../../../effects/SuctionStreaks.js';
+import { encodeBitset, decodeBitset } from '../../../utils/bitset.js';
+import { buildPlanetArena, buildShipBase } from './arenaBuilders.js';
+import {
+    getFixedSafePosition,
+    buildPlannedItemList,
+    buildFurrowSpots,
+    buildDefaultPiles,
+    generateFixedLayoutPos
+} from './itemLayout.js';
 
 export class PlanetLevelScene {
     constructor(vehicle, onHUDChange, config = {}) {
@@ -76,8 +77,9 @@ export class PlanetLevelScene {
         });
         this.holeVoid = holeVoid;
         this.holeRim = holeRim;
+
         this.setupItems();
-        this.setupSuctionParticles();
+        this.suctionStreaks = new SuctionStreaks(this.scene);
     }
 
     setupLights() {
@@ -93,239 +95,13 @@ export class PlanetLevelScene {
         this.scene.add(dir);
     }
 
-    setupSuctionParticles() {
-        this.MAX_AIR_PARTICLES = 140;
-        const geo = new THREE.BoxGeometry(0.055, 0.055, 0.55);
-        const mat = new THREE.MeshBasicMaterial({
-            color: 0xffffff,
-            transparent: true,
-            opacity: 0.65,
-            depthWrite: false
-        });
-        this.airMesh = new THREE.InstancedMesh(geo, mat, this.MAX_AIR_PARTICLES);
-        this.airMesh.frustumCulled = false;
-        this.airMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-        this.scene.add(this.airMesh);
-
-        this.airActive = new Uint8Array(this.MAX_AIR_PARTICLES);
-        this.airStart = new Float32Array(this.MAX_AIR_PARTICLES * 3);
-        this.airProg = new Float32Array(this.MAX_AIR_PARTICLES);
-        this.airSpeed = new Float32Array(this.MAX_AIR_PARTICLES);
-        this.airCursor = 0;
-        this.airSpawnBudget = 0;
-        this.airDummy = new THREE.Object3D();
-        this.airVecStart = new THREE.Vector3();
-        this.airVecTarget = new THREE.Vector3();
-        this.airVecPos = new THREE.Vector3();
-
-        for (let i = 0; i < this.MAX_AIR_PARTICLES; i++) {
-            this.airDummy.position.set(0, -100, 0);
-            this.airDummy.scale.set(0, 0, 0);
-            this.airDummy.updateMatrix();
-            this.airMesh.setMatrixAt(i, this.airDummy.matrix);
-        }
-        this.airMesh.instanceMatrix.needsUpdate = true;
-    }
-
-    spawnAirStreak(x, y, z) {
-        const idx = this.airCursor;
-        this.airCursor = (this.airCursor + 1) % this.MAX_AIR_PARTICLES;
-        this.airActive[idx] = 1;
-        this.airStart[idx * 3] = x + (Math.random() - 0.5) * 0.45;
-        this.airStart[idx * 3 + 1] = y + (Math.random() - 0.5) * 0.25;
-        this.airStart[idx * 3 + 2] = z + (Math.random() - 0.5) * 0.45;
-        this.airProg[idx] = 0;
-        this.airSpeed[idx] = 2.6 + Math.random() * 1.4;
-    }
-
-    updateAirStreaks(dt, playerState) {
-        const is4Way = playerState.equippedTool === '4way_suction';
-        this.airMesh.material.color.setHex(is4Way ? 0xe879f9 : 0xe0f2fe);
-
-        const fwdX = -Math.sin(playerState.rotation);
-        const fwdZ = -Math.cos(playerState.rotation);
-        const rightX = -fwdZ;
-        const rightZ = fwdX;
-        const px = playerState.pos.x;
-        const pz = playerState.pos.z;
-
-        let dirty = false;
-        for (let i = 0; i < this.MAX_AIR_PARTICLES; i++) {
-            if (!this.airActive[i]) continue;
-            dirty = true;
-            this.airProg[i] += dt * this.airSpeed[i];
-
-            if (this.airProg[i] >= 1) {
-                this.airActive[i] = 0;
-                this.airDummy.position.set(0, -100, 0);
-                this.airDummy.scale.set(0, 0, 0);
-                this.airDummy.updateMatrix();
-                this.airMesh.setMatrixAt(i, this.airDummy.matrix);
-                continue;
-            }
-
-            const sx = this.airStart[i * 3];
-            const sy = this.airStart[i * 3 + 1];
-            const sz = this.airStart[i * 3 + 2];
-
-            let tx = px + fwdX * 1.35;
-            let tz = pz + fwdZ * 1.35;
-            if (is4Way) {
-                const relX = sx - px;
-                const relZ = sz - pz;
-                const dFwd = relX * fwdX + relZ * fwdZ;
-                const dRight = relX * rightX + relZ * rightZ;
-                if (Math.abs(dFwd) >= Math.abs(dRight)) {
-                    const sign = dFwd >= 0 ? 1 : -1;
-                    tx = px + fwdX * 1.45 * sign;
-                    tz = pz + fwdZ * 1.45 * sign;
-                } else {
-                    const sign = dRight >= 0 ? 1 : -1;
-                    tx = px + rightX * 1.45 * sign;
-                    tz = pz + rightZ * 1.45 * sign;
-                }
-            }
-
-            const t = this.airProg[i];
-            const ease = t * t;
-            this.airVecStart.set(sx, sy, sz);
-            this.airVecTarget.set(tx, 0.65, tz);
-            this.airVecPos.lerpVectors(this.airVecStart, this.airVecTarget, ease);
-            this.airVecPos.y += Math.sin(t * Math.PI) * 0.22;
-
-            this.airDummy.position.copy(this.airVecPos);
-            this.airDummy.lookAt(this.airVecTarget);
-            const fade = Math.sin(t * Math.PI);
-            this.airDummy.scale.set(fade, fade, 0.5 + fade * 1.1);
-            this.airDummy.updateMatrix();
-            this.airMesh.setMatrixAt(i, this.airDummy.matrix);
-        }
-
-        if (dirty) this.airMesh.instanceMatrix.needsUpdate = true;
-    }
-
-    getFixedSafePosition(index, limit) {
-        const u1 = deterministic01(index * 7 + 1);
-        const u2 = deterministic01(index * 7 + 2);
-        let x = (u1 * 2 - 1) * limit;
-        let z = (u2 * 2 - 1) * limit;
-
-        if (Math.hypot(x - this.basePos.x, z - this.basePos.z) < this.safeShipDistance) {
-            const angle = deterministic01(index * 7 + 3) * Math.PI * 2;
-            const dist = this.safeShipDistance + 2.5 + deterministic01(index * 7 + 4) * (limit * 0.5);
-            x = Math.max(-limit, Math.min(limit, this.basePos.x + Math.cos(angle) * dist));
-            z = Math.max(-limit, Math.min(limit, this.basePos.z + Math.sin(angle) * dist));
-        }
-        return { x, z };
-    }
-
-    buildPlannedItemList(count) {
-        const types = this.itemConfig.types;
-        const target = this.itemConfig.targetTotalValue;
-        const n = types.length;
-
-        if (target == null || n === 0) {
-            const list = new Array(count);
-            for (let i = 0; i < count; i++) {
-                const mix = deterministic01(i * 17 + 9);
-                const posInRatio = ((i * 0.6180339887498949 + mix * 0.35) % 1 + 1) % 1;
-                let acc = 0;
-                let chosen = types[n - 1];
-                for (const t of types) {
-                    acc += t.weight;
-                    if (posInRatio <= acc) {
-                        chosen = t;
-                        break;
-                    }
-                }
-                list[i] = chosen;
-            }
-            return list;
-        }
-
-        const counts = new Array(n).fill(0);
-        let assigned = 0;
-        for (let t = 0; t < n - 1; t++) {
-            counts[t] = Math.round(count * types[t].weight);
-            assigned += counts[t];
-        }
-        counts[n - 1] = Math.max(0, count - assigned);
-
-        let currentSum = 0;
-        for (let t = 0; t < n; t++) {
-            currentSum += counts[t] * types[t].value;
-        }
-
-        let diff = target - currentSum;
-        let guard = count * 4;
-        const visited = new Set();
-        while (diff !== 0 && guard-- > 0) {
-            visited.add(diff);
-            let bestFrom = -1;
-            let bestTo = -1;
-            let bestNewDiff = diff;
-            let minNewAbsDiff = Infinity;
-
-            for (let from = 0; from < n; from++) {
-                if (counts[from] <= 0) continue;
-                for (let to = 0; to < n; to++) {
-                    if (from === to) continue;
-                    const delta = types[to].value - types[from].value;
-                    const newDiff = diff - delta;
-                    if (!visited.has(newDiff) && Math.abs(newDiff) < minNewAbsDiff) {
-                        minNewAbsDiff = Math.abs(newDiff);
-                        bestNewDiff = newDiff;
-                        bestFrom = from;
-                        bestTo = to;
-                    }
-                }
-            }
-
-            if (bestFrom === -1) break;
-            counts[bestFrom]--;
-            counts[bestTo]++;
-            diff = bestNewDiff;
-        }
-
-        const planned = new Array(count);
-        let cursor = 0;
-        for (let t = 0; t < n; t++) {
-            for (let k = 0; k < counts[t]; k++) {
-                planned[cursor++] = types[t];
-            }
-        }
-
-        for (let i = count - 1; i > 0; i--) {
-            const j = Math.floor(deterministic01(i * 31 + 17) * (i + 1));
-            const tmp = planned[i];
-            planned[i] = planned[j];
-            planned[j] = tmp;
-        }
-
-        return planned;
-    }
-
-    buildFurrowSpots(furrowLimit, rows) {
-        const spots = [];
-        const span = furrowLimit * 2;
-        const step = span / rows;
-        const zStep = 0.85;
-
-        for (let r = 0; r < rows; r++) {
-            const rowCenterX = -furrowLimit + step * (r + 0.5);
-            for (let z = -furrowLimit; z <= furrowLimit; z += zStep) {
-                if (Math.hypot(rowCenterX - this.basePos.x, z - this.basePos.z) < this.safeShipDistance) {
-                    continue;
-                }
-                spots.push({ rowIdx: r, rowCenterX, z });
-            }
-        }
-        return spots;
-    }
-
     setupItems() {
         const count = this.itemConfig.count;
-        const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, metalness: this.itemConfig.metalness, roughness: this.itemConfig.roughness });
+        const mat = new THREE.MeshStandardMaterial({
+            color: 0xffffff,
+            metalness: this.itemConfig.metalness,
+            roughness: this.itemConfig.roughness
+        });
 
         this.instancedItems = new THREE.InstancedMesh(this.itemConfig.geometry, mat, count);
         this.instancedItems.castShadow = this.instancedItems.receiveShadow = true;
@@ -373,7 +149,7 @@ export class PlanetLevelScene {
         for (let k = 0; k < indices.length; k++) {
             const idx = indices[k];
             if (idx < 0 || idx >= this.itemConfig.count) continue;
-            const pos = this.getFixedSafePosition(idx * 13 + k, limit);
+            const pos = getFixedSafePosition(idx * 13 + k, limit, this.basePos, this.safeShipDistance);
             this.active[idx] = 1;
             this.posX[idx] = pos.x;
             this.posY[idx] = this.radiusArr[idx] + 0.5;
@@ -413,48 +189,10 @@ export class PlanetLevelScene {
         sdk.clearData([this.saveKey]);
     }
 
-    generateFixedLayoutPos(i, count, limit, piles, furrowSpots = null) {
-        if (this.itemConfig.spawnLayout === 'rows') {
-            const furrowLimit = this.arenaHalfSize - 1.2;
-            const maxSpread = 0.48;
-            const maxH = this.itemConfig.rowHeight;
-            const spots = furrowSpots && furrowSpots.length > 0
-                ? furrowSpots
-                : this.buildFurrowSpots(furrowLimit, Math.max(2, this.itemConfig.rowCount));
-
-            const spot = spots[i % spots.length];
-            const jitterX = (deterministic01(i * 5 + 1) * 2 - 1) * maxSpread;
-            const jitterZ = (deterministic01(i * 5 + 2) * 2 - 1) * 0.42;
-
-            let x = Math.max(-furrowLimit, Math.min(furrowLimit, spot.rowCenterX + jitterX));
-            let z = Math.max(-furrowLimit, Math.min(furrowLimit, spot.z + jitterZ));
-
-            if (Math.hypot(x - this.basePos.x, z - this.basePos.z) < this.safeShipDistance) {
-                x = spot.rowCenterX;
-                z = spot.z;
-            }
-
-            const normOff = Math.min(1, Math.abs(jitterX) / maxSpread);
-            return { x, z, yOffset: (1 - normOff) * maxH };
-        }
-
-        const pile = piles[i % piles.length];
-        const goldenAngle = i * 2.399963229728653;
-        const rNorm = Math.sqrt(((i % 128) + 0.5) / 128);
-        let x = Math.max(-limit, Math.min(limit, pile.x + Math.cos(goldenAngle) * rNorm * pile.radius));
-        let z = Math.max(-limit, Math.min(limit, pile.z + Math.sin(goldenAngle) * rNorm * pile.radius));
-        if (Math.hypot(x - this.basePos.x, z - this.basePos.z) < this.safeShipDistance) {
-            const safe = this.getFixedSafePosition(i, limit);
-            x = safe.x;
-            z = safe.z;
-        }
-        return { x, z, yOffset: (1 - rNorm) * pile.height };
-    }
-
     spawnItems(forceFresh = false) {
         const count = this.itemConfig.count;
         const tmpColor = new THREE.Color();
-        const plannedItems = this.buildPlannedItemList(count);
+        const plannedItems = buildPlannedItemList(count, this.itemConfig.types, this.itemConfig.targetTotalValue);
 
         let savedActive = null;
         let savedCargoIndices = [];
@@ -482,26 +220,13 @@ export class PlanetLevelScene {
         }
 
         const limit = this.arenaHalfSize - 1.2;
-        const piles = [];
         const furrowSpots = this.itemConfig.spawnLayout === 'rows'
-            ? this.buildFurrowSpots(this.arenaHalfSize - 1.2, Math.max(2, this.itemConfig.rowCount))
+            ? buildFurrowSpots(limit, Math.max(2, this.itemConfig.rowCount), this.basePos, this.safeShipDistance)
             : null;
 
-        if (this.itemConfig.spawnLayout !== 'rows') {
-            for (let p = 0; p < this.itemConfig.pileCount; p++) {
-                const radius = 4.5 + ((p * 37) % 30) / 10;
-                const angle = p * 2.399963229728653;
-                const dist = 12 + ((p * 29) % (this.arenaHalfSize - 16));
-                let px = Math.max(-limit, Math.min(limit, Math.cos(angle) * dist));
-                let pz = Math.max(-limit, Math.min(limit, Math.sin(angle) * dist));
-                if (Math.hypot(px - this.basePos.x, pz - this.basePos.z) < this.safeShipDistance + radius) {
-                    const safe = this.getFixedSafePosition(p * 97 + 11, limit);
-                    px = safe.x;
-                    pz = safe.z;
-                }
-                piles.push({ x: px, z: pz, radius, height: 2.2 + ((p * 19) % 15) / 10 });
-            }
-        }
+        const piles = this.itemConfig.spawnLayout !== 'rows'
+            ? buildDefaultPiles(this.arenaHalfSize, limit, this.itemConfig.pileCount, this.basePos, this.safeShipDistance)
+            : [];
 
         let activeCount = 0;
 
@@ -512,7 +237,16 @@ export class PlanetLevelScene {
             tmpColor.setHex(type.color);
             this.instancedItems.setColorAt(i, tmpColor);
 
-            const { x, z, yOffset } = this.generateFixedLayoutPos(i, count, limit, piles, furrowSpots);
+            const { x, z, yOffset } = generateFixedLayoutPos(
+                i,
+                this.itemConfig,
+                this.arenaHalfSize,
+                limit,
+                this.basePos,
+                this.safeShipDistance,
+                piles,
+                furrowSpots
+            );
             const s = 0.85 + ((i * 13) % 25) / 100;
             this.scaleX[i] = s;
             this.scaleY[i] = s * 0.9;
@@ -552,14 +286,20 @@ export class PlanetLevelScene {
         mesh.position.copy(startPos);
         mesh.scale.setScalar(scale);
         this.flyGroup.add(mesh);
-        this.sellingItems.push({ mesh, start: startPos.clone(), target: new THREE.Vector3(this.basePos.x, 0.25, this.basePos.z), progress: 0, value });
+        this.sellingItems.push({
+            mesh,
+            start: startPos.clone(),
+            target: new THREE.Vector3(this.basePos.x, 0.25, this.basePos.z),
+            progress: 0,
+            value
+        });
     }
 
     enter(playerState) {
         playerState.cargo = 0;
         this.cargoItems = [];
         this.sellAccumulator = this.sellInitialCargo = 0;
-        this.airActive?.fill(0);
+        this.suctionStreaks?.reset();
 
         playerState.pos.set(this.basePos.x + 1.8, 0, this.basePos.z + 1.8);
         playerState.vel.set(0, 0, 0);
@@ -609,7 +349,12 @@ export class PlanetLevelScene {
                     const item = this.cargoItems.pop() || { idx: -1, value: 10, color: 0xffd700 };
                     playerState.cargo--;
                     if (b < visualCount) {
-                        this.spawnFlyingItem(new THREE.Vector3(backX + (Math.random() - 0.5) * 0.6, 0.9 + Math.random() * 0.4, backZ + (Math.random() - 0.5) * 0.6), item.color, item.value, 1.0);
+                        this.spawnFlyingItem(
+                            new THREE.Vector3(backX + (Math.random() - 0.5) * 0.6, 0.9 + Math.random() * 0.4, backZ + (Math.random() - 0.5) * 0.6),
+                            item.color,
+                            item.value,
+                            1.0
+                        );
                     } else {
                         instantValue += item.value;
                     }
@@ -694,11 +439,11 @@ export class PlanetLevelScene {
         const minFrontDot = Math.cos((Math.PI * 0.72) * 0.5);
 
         const forkHalfW = 1.44 * wScale;
-        const forkFrontDist = (1.1 + 0.78 * lScale);
-        const forkMinDist = (1.1 + 0.36 * lScale);
+        const forkFrontDist = 1.1 + 0.78 * lScale;
+        const forkMinDist = 1.1 + 0.36 * lScale;
         const forkMaxY = 1.35 * (1 + (wScale - 1) * 0.25);
 
-        this.airSpawnBudget = Math.min(8, this.airSpawnBudget + frameDt * 55);
+        this.suctionStreaks.addBudget(frameDt);
 
         let hudDirty = false;
         let collected = false;
@@ -782,9 +527,8 @@ export class PlanetLevelScene {
                 }
 
                 if (inZone) {
-                    if (step === 0 && this.airSpawnBudget >= 1 && Math.random() < 0.08) {
-                        this.airSpawnBudget -= 1;
-                        this.spawnAirStreak(x, y + 0.15, z);
+                    if (step === 0) {
+                        this.suctionStreaks.trySpawn(x, y + 0.15, z);
                     }
                     if (distSq < colRadSq && y < 1.8) {
                         this.active[i] = 0;
@@ -869,7 +613,7 @@ export class PlanetLevelScene {
         }
 
         this.vehicle.group.position.copy(playerState.pos);
-        this.updateAirStreaks(frameDt, playerState);
+        this.suctionStreaks.update(frameDt, playerState);
 
         if (collected) playCollectSound(playerState.cargo);
         for (let i = 0; i < count; i++) if (this.active[i]) this.syncInstanceMatrix(i);

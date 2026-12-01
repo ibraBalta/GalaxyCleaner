@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { smoothstep, lerp } from '../../utils/math.js';
 
 function hash2D(x, y, seed) {
     const n = Math.sin(x * 127.1 + y * 311.7 + seed * 74.7) * 43758.5453123;
@@ -33,15 +34,6 @@ function fbmSpherical(nx, ny, nz, seed, octaves = 5) {
         amp *= 0.5;
     }
     return val;
-}
-
-function smoothstep(edge0, edge1, x) {
-    const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
-    return t * t * (3 - 2 * t);
-}
-
-function lerp(a, b, t) {
-    return a + (b - a) * t;
 }
 
 function generatePlanetTextures(type, width = 512, height = 256) {
@@ -426,7 +418,7 @@ export function createRealisticPlanetPortal(cfg) {
 
     const planet = new THREE.Mesh(new THREE.SphereGeometry(radius, 64, 48), planetMat);
     planet.position.y = 2.55;
-    planet.rotation.z = cfg.id === 'earth' ? 0.41 : cfg.id === 'mars' ? 0.44 : 0.44;
+    planet.rotation.z = cfg.id === 'earth' ? 0.41 : 0.44;
     group.add(planet);
 
     let clouds = null;

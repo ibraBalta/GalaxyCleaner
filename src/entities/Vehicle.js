@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { buildVehicleToolVisuals } from './vehicleTools.js';
 
 export class Vehicle {
     constructor(skinConfig = {}) {
@@ -136,131 +137,13 @@ export class Vehicle {
     }
 
     rebuildToolVisuals() {
-        this.toolVisualGroup.clear();
-        this.forkGroup = null;
-
-        const nozzleMat = new THREE.MeshStandardMaterial({
-            color: this.skin.accentColor,
-            metalness: 0.65,
-            roughness: 0.28
-        });
-
-        const glowMat = new THREE.MeshBasicMaterial({
-            color: 0xa855f7
-        });
-
-        if (this.equippedTool === '4way_suction') {
-            const frontArm = new THREE.Mesh(
-                new THREE.BoxGeometry(0.36, 0.24, 0.62),
-                nozzleMat
-            );
-            frontArm.position.set(0, 0.56, -0.82);
-            frontArm.castShadow = true;
-            this.toolVisualGroup.add(frontArm);
-
-            const directions = [
-                { x: 0, z: -1.32, rotY: 0 },
-                { x: 0, z: 1.32, rotY: Math.PI },
-                { x: -1.32, z: 0, rotY: Math.PI / 2 },
-                { x: 1.32, z: 0, rotY: -Math.PI / 2 }
-            ];
-
-            for (const dir of directions) {
-                const nozzle = new THREE.Mesh(
-                    new THREE.BoxGeometry(1.35, 0.46, 0.95),
-                    nozzleMat
-                );
-                nozzle.position.set(dir.x, 0.62, dir.z);
-                nozzle.rotation.y = dir.rotY;
-                nozzle.castShadow = true;
-                this.toolVisualGroup.add(nozzle);
-
-                const tip = new THREE.Mesh(
-                    new THREE.BoxGeometry(1.15, 0.12, 0.12),
-                    glowMat
-                );
-                tip.position.set(dir.x * 1.34, 0.62, dir.z * 1.34);
-                tip.rotation.y = dir.rotY;
-                this.toolVisualGroup.add(tip);
-            }
-        } else if (this.equippedTool === 'twin_fork') {
-            this.forkGroup = new THREE.Group();
-            this.forkGroup.position.set(0, 0.44, -1.05);
-
-            const forkMat = new THREE.MeshStandardMaterial({
-                color: 0x64748b,
-                emissive: 0x334155,
-                emissiveIntensity: 0.35,
-                metalness: 0.7,
-                roughness: 0.25
-            });
-            const tipMat = new THREE.MeshStandardMaterial({
-                color: 0xfacc15,
-                emissive: 0xeab308,
-                emissiveIntensity: 0.85,
-                metalness: 0.35,
-                roughness: 0.2
-            });
-
-            const mountArm = new THREE.Mesh(
-                new THREE.BoxGeometry(0.34, 0.24, 0.55),
-                forkMat
-            );
-            mountArm.position.set(0, 0.06, 0.12);
-            mountArm.castShadow = true;
-            this.forkGroup.add(mountArm);
-
-            const baseBar = new THREE.Mesh(
-                new THREE.BoxGeometry(0.9, 0.34, 0.32),
-                forkMat
-            );
-            baseBar.position.set(0, 0, -0.25);
-            baseBar.castShadow = true;
-            this.forkGroup.add(baseBar);
-
-            for (const side of [-1, 1]) {
-                const arm = new THREE.Mesh(
-                    new THREE.BoxGeometry(1.15, 0.32, 0.3),
-                    forkMat
-                );
-                arm.position.set(side * 0.92, 0, -0.45);
-                arm.rotation.y = side * -0.28;
-                arm.castShadow = true;
-                this.forkGroup.add(arm);
-
-                const outerTip = new THREE.Mesh(
-                    new THREE.BoxGeometry(0.46, 0.38, 0.42),
-                    tipMat
-                );
-                outerTip.position.set(side * 1.58, 0, -0.66);
-                outerTip.rotation.y = side * -0.28;
-                outerTip.castShadow = true;
-                this.forkGroup.add(outerTip);
-            }
-
-            this.forkGroup.scale.set(
-                this.pushWidthScale,
-                1 + (this.pushWidthScale - 1) * 0.2,
-                this.pushLengthScale
-            );
-            this.toolVisualGroup.add(this.forkGroup);
-        } else {
-            const frontArm = new THREE.Mesh(
-                new THREE.BoxGeometry(0.38, 0.24, 0.6),
-                nozzleMat
-            );
-            frontArm.position.set(0, 0.56, -0.78);
-            frontArm.castShadow = true;
-            this.toolVisualGroup.add(frontArm);
-
-            const frontNozzle = new THREE.Mesh(
-                new THREE.BoxGeometry(1.5, 0.48, 1.15),
-                nozzleMat
-            );
-            frontNozzle.position.set(0, 0.62, -1.24);
-            frontNozzle.castShadow = true;
-            this.toolVisualGroup.add(frontNozzle);
-        }
+        this.forkGroup = buildVehicleToolVisuals(
+            this.toolVisualGroup,
+            this.equippedTool,
+            this.skin,
+            this.pushWidthScale,
+            this.pushLengthScale
+        );
     }
 
     setSuctionRadius(radius) {

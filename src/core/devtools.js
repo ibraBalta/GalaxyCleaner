@@ -1,17 +1,20 @@
+import { SAVE_KEYS, createDefaultToolsState } from '../config/saveKeys.js';
+import { clearAllSaves } from './saveManager.js';
+
 export function setupDevTools({
-                                  playerState,
-                                  savedUpgrades,
-                                  savedTools,
-                                  setMarsUnlocked,
-                                  setSaturnUnlocked,
-                                  hubScene,
-                                  earthScene,
-                                  marsScene,
-                                  saturnScene,
-                                  sdk,
-                                  updateHUD,
-                                  switchMode
-                              }) {
+    playerState,
+    savedUpgrades,
+    savedTools,
+    setMarsUnlocked,
+    setSaturnUnlocked,
+    hubScene,
+    earthScene,
+    marsScene,
+    saturnScene,
+    sdk,
+    updateHUD,
+    switchMode
+}) {
     const isLocal =
         window.location.hostname === 'localhost' ||
         window.location.hostname === '127.0.0.1' ||
@@ -116,10 +119,24 @@ export function setupDevTools({
         }
         hubScene.applyUpgradeStats(playerState);
         hubScene.refreshAllLabels(playerState.money);
-        sdk.saveData('gc_upgrades', currentMap);
-        sdk.saveData('gc_tools', currentTools);
-        sdk.saveData('gc_money', playerState.money);
+        sdk.saveData(SAVE_KEYS.UPGRADES, currentMap);
+        sdk.saveData(SAVE_KEYS.TOOLS, currentTools);
+        sdk.saveData(SAVE_KEYS.MONEY, playerState.money);
         updateHUD(false);
+    }
+
+    function addUpgradeLevels(amount) {
+        for (const spot of hubScene.upgradeSpots) {
+            const cap = spot.maxLevel || 10;
+            spot.level = Math.min(cap, spot.level + amount);
+        }
+        for (const uSpot of hubScene.toolUpgradeSpots) {
+            if (hubScene.toolsState.owned[uSpot.toolId]) {
+                const cur = hubScene.toolsState.levels[uSpot.toolId] || 1;
+                hubScene.toolsState.levels[uSpot.toolId] = Math.min(uSpot.maxLevel, cur + amount);
+            }
+        }
+        syncHubAndSave();
     }
 
     addBtn('+$100,000', '#16a34a', () => {
@@ -132,33 +149,8 @@ export function setupDevTools({
         syncHubAndSave();
     });
 
-    addBtn('+1 LVL ALL', '#0ea5e9', () => {
-        for (const spot of hubScene.upgradeSpots) {
-            const cap = spot.maxLevel || 10;
-            spot.level = Math.min(cap, spot.level + 1);
-        }
-        for (const uSpot of hubScene.toolUpgradeSpots) {
-            if (hubScene.toolsState.owned[uSpot.toolId]) {
-                const cur = hubScene.toolsState.levels[uSpot.toolId] || 1;
-                hubScene.toolsState.levels[uSpot.toolId] = Math.min(uSpot.maxLevel, cur + 1);
-            }
-        }
-        syncHubAndSave();
-    });
-
-    addBtn('+5 UPGRADES', '#0284c7', () => {
-        for (const spot of hubScene.upgradeSpots) {
-            const cap = spot.maxLevel || 10;
-            spot.level = Math.min(cap, spot.level + 5);
-        }
-        for (const uSpot of hubScene.toolUpgradeSpots) {
-            if (hubScene.toolsState.owned[uSpot.toolId]) {
-                const cur = hubScene.toolsState.levels[uSpot.toolId] || 1;
-                hubScene.toolsState.levels[uSpot.toolId] = Math.min(uSpot.maxLevel, cur + 5);
-            }
-        }
-        syncHubAndSave();
-    });
+    addBtn('+1 LVL ALL', '#0ea5e9', () => addUpgradeLevels(1));
+    addBtn('+5 UPGRADES', '#0284c7', () => addUpgradeLevels(5));
 
     addBtn('FILL CARGO', '#d97706', () => {
         const targetScene = getCurrentPlanetScene();
@@ -225,16 +217,7 @@ export function setupDevTools({
     });
 
     addBtn('RESET SAVE', '#dc2626', () => {
-        sdk.clearData([
-            'gc_money',
-            'gc_upgrades',
-            'gc_tools',
-            'gc_mars_unlocked',
-            'gc_saturn_unlocked',
-            'gc_world_earth_v1',
-            'gc_world_mars_v1',
-            'gc_world_saturn_v1'
-        ]);
+        clearAllSaves();
 
         playerState.money = 0;
         playerState.cargo = 0;
@@ -255,11 +238,7 @@ export function setupDevTools({
         delete savedUpgrades.suction;
         delete savedUpgrades.capacity;
 
-        const defaultTools = {
-            owned: { twin_fork: true },
-            equipped: 'twin_fork',
-            levels: { twin_fork: 1, basic_vac: 1, '4way_suction': 1 }
-        };
+        const defaultTools = createDefaultToolsState();
 
         if (savedTools) {
             savedTools.owned = { ...defaultTools.owned };
