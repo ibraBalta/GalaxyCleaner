@@ -25,5 +25,15 @@ export const PLANETS_CONFIG = {
             { name: 'cryo_ring', color: 0x38bdf8, value: 36, weight: 0.28 },
             { name: 'starlight', color: 0xf472b6, value: 68, weight: 0.14 }
         ]
+    },
+    jupiter: {
+        count: 80000,
+        targetTotalValue: 1500000,
+        arenaHalfSize: 140,
+        types: [
+            { name: 'amber_core', color: 0xf59e0b, value: 9, weight: 0.55 },
+            { name: 'storm_quartz', color: 0x38bdf8, value: 22, weight: 0.30 },
+            { name: 'metallic_h', color: 0xf43f5e, value: 48, weight: 0.15 }
+        ]
     }
 };

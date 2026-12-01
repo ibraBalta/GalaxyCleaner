@@ -55,7 +55,7 @@ function generatePlanetTextures(type, width = 512, height = 256) {
     const rCtx = roughCanvas.getContext('2d');
     const rImg = rCtx.createImageData(width, height);
 
-    const seed = type === 'earth' ? 101 : type === 'mars' ? 202 : 303;
+    const seed = type === 'earth' ? 101 : type === 'mars' ? 202 : type === 'jupiter' ? 404 : 303;
 
     for (let y = 0; y < height; y++) {
         const v = y / (height - 1);
@@ -146,6 +146,34 @@ function generatePlanetTextures(type, width = 512, height = 256) {
                     bump = Math.round(115 + tone * 125);
                 }
                 rough = 230;
+            } else if (type === 'jupiter') {
+                const turb = fbmSpherical(nx * 2.2, ny * 6.5, nz * 2.2, seed, 5) * 0.095;
+                const bandCoord = (v + turb) * 16;
+                const mainBand = Math.sin(bandCoord * Math.PI) * 0.5 + 0.5;
+                const subBand = Math.cos(bandCoord * Math.PI * 2.4 + 0.5) * 0.5 + 0.5;
+                const swirl = fbmSpherical(nx * 5.0, ny * 9.0, nz * 5.0, seed + 41, 3);
+                const mix = mainBand * 0.52 + subBand * 0.28 + swirl * 0.2;
+
+                r = lerp(155, 242, mix);
+                g = lerp(92, 206, mix);
+                b = lerp(52, 162, mix);
+
+                // Grande Tache Rouge
+                const spotDu = Math.min(Math.abs(u - 0.35), 1 - Math.abs(u - 0.35)) * 2.2;
+                const spotDv = (v - 0.62) * 4.5;
+                const spotDist = Math.hypot(spotDu, spotDv);
+                if (spotDist < 0.24) {
+                    const spotFactor = 1 - smoothstep(0.06, 0.24, spotDist);
+                    r = lerp(r, 212, spotFactor * 0.85);
+                    g = lerp(g, 74, spotFactor * 0.85);
+                    b = lerp(b, 38, spotFactor * 0.85);
+                }
+
+                r = Math.max(0, Math.min(255, Math.round(r)));
+                g = Math.max(0, Math.min(255, Math.round(g)));
+                b = Math.max(0, Math.min(255, Math.round(b)));
+                bump = Math.round(118 + mainBand * 24);
+                rough = 165;
             } else {
                 const turb = fbmSpherical(nx * 1.4, ny * 5.0, nz * 1.4, seed, 4) * 0.075;
                 const bandCoord = (v + turb) * 20;
@@ -344,8 +372,8 @@ function createRingUVGeometry(innerRadius, outerRadius, segments = 80) {
 export function createRealisticPlanetPortal(cfg) {
     const group = new THREE.Group();
 
-    const baseAccent = cfg.id === 'earth' ? 0x34d399 : cfg.id === 'mars' ? 0xf97316 : 0xfacc15;
-    const radius = cfg.id === 'saturn' ? 1.18 : 1.46;
+    const baseAccent = cfg.id === 'earth' ? 0x34d399 : cfg.id === 'mars' ? 0xf97316 : cfg.id === 'jupiter' ? 0xf59e0b : 0xfacc15;
+    const radius = cfg.id === 'saturn' ? 1.18 : cfg.id === 'jupiter' ? 1.62 : 1.46;
 
     const basePlinth = new THREE.Mesh(
         new THREE.CylinderGeometry(2.55, 2.85, 0.14, 48),
@@ -409,16 +437,16 @@ export function createRealisticPlanetPortal(cfg) {
         bumpMap: textures.bumpMap,
         bumpScale: cfg.id === 'mars' ? 0.055 : cfg.id === 'earth' ? 0.04 : 0.015,
         roughnessMap: textures.roughnessMap,
-        roughness: cfg.id === 'saturn' ? 0.76 : 0.9,
+        roughness: cfg.id === 'saturn' || cfg.id === 'jupiter' ? 0.76 : 0.9,
         metalness: 0.05,
-        emissive: cfg.id === 'saturn' ? 0x784912 : 0x000000,
-        emissiveIntensity: cfg.id === 'saturn' ? (cfg.locked ? 0.05 : 0.16) : 0,
+        emissive: cfg.id === 'saturn' ? 0x784912 : cfg.id === 'jupiter' ? 0x7c2d12 : 0x000000,
+        emissiveIntensity: cfg.id === 'saturn' || cfg.id === 'jupiter' ? (cfg.locked ? 0.05 : 0.16) : 0,
         color: cfg.locked ? 0x64748b : 0xffffff
     });
 
     const planet = new THREE.Mesh(new THREE.SphereGeometry(radius, 64, 48), planetMat);
     planet.position.y = 2.55;
-    planet.rotation.z = cfg.id === 'earth' ? 0.41 : 0.44;
+    planet.rotation.z = cfg.id === 'earth' ? 0.41 : cfg.id === 'jupiter' ? 0.06 : 0.44;
     group.add(planet);
 
     let clouds = null;
@@ -438,7 +466,7 @@ export function createRealisticPlanetPortal(cfg) {
         planet.add(clouds);
     }
 
-    const atmoColor = cfg.id === 'earth' ? 0x38bdf8 : cfg.id === 'mars' ? 0xfb923c : 0xfde047;
+    const atmoColor = cfg.id === 'earth' ? 0x38bdf8 : cfg.id === 'mars' ? 0xfb923c : cfg.id === 'jupiter' ? 0xf59e0b : 0xfde047;
     const atmosphere = createAtmosphereMesh(radius * 1.16, atmoColor, cfg.locked ? 0.18 : 0.65);
     planet.add(atmosphere);
 
@@ -473,7 +501,7 @@ export function createRealisticPlanetPortal(cfg) {
         holoOrbitRing.material.opacity = unlocked ? 0.75 : 0.2;
         portalBeam.material.opacity = unlocked ? 0.095 : 0.015;
         planet.material.color.setHex(unlocked ? 0xffffff : 0x52525b);
-        if (cfg.id === 'saturn') {
+        if (cfg.id === 'saturn' || cfg.id === 'jupiter') {
             planet.material.emissiveIntensity = unlocked ? 0.16 : 0.05;
         }
         atmosphere.material.uniforms.uIntensity.value = unlocked ? 0.65 : 0.16;

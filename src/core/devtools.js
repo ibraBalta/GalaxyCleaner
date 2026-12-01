@@ -2,19 +2,21 @@ import { SAVE_KEYS, createDefaultToolsState } from '../config/saveKeys.js';
 import { clearAllSaves } from './saveManager.js';
 
 export function setupDevTools({
-    playerState,
-    savedUpgrades,
-    savedTools,
-    setMarsUnlocked,
-    setSaturnUnlocked,
-    hubScene,
-    earthScene,
-    marsScene,
-    saturnScene,
-    sdk,
-    updateHUD,
-    switchMode
-}) {
+                                  playerState,
+                                  savedUpgrades,
+                                  savedTools,
+                                  setMarsUnlocked,
+                                  setSaturnUnlocked,
+                                  setJupiterUnlocked,
+                                  hubScene,
+                                  earthScene,
+                                  marsScene,
+                                  saturnScene,
+                                  jupiterScene,
+                                  sdk,
+                                  updateHUD,
+                                  switchMode
+                              }) {
     const isLocal =
         window.location.hostname === 'localhost' ||
         window.location.hostname === '127.0.0.1' ||
@@ -105,6 +107,7 @@ export function setupDevTools({
         if (zoneTitle === 'EARTH') return earthScene;
         if (zoneTitle === 'MARS') return marsScene;
         if (zoneTitle === 'SATURN') return saturnScene;
+        if (zoneTitle === 'JUPITER') return jupiterScene;
         return null;
     }
 
@@ -213,6 +216,7 @@ export function setupDevTools({
         earthScene.spawnItems(true);
         if (marsScene) marsScene.spawnItems(true);
         if (saturnScene) saturnScene.spawnItems(true);
+        if (jupiterScene) jupiterScene.spawnItems(true);
         updateHUD(false);
     });
 
@@ -232,6 +236,10 @@ export function setupDevTools({
         if (saturnScene) {
             saturnScene.cargoItems = [];
             saturnScene.spawnItems(true);
+        }
+        if (jupiterScene) {
+            jupiterScene.cargoItems = [];
+            jupiterScene.spawnItems(true);
         }
 
         savedUpgrades.speed = 1;
@@ -256,8 +264,12 @@ export function setupDevTools({
         if (typeof setSaturnUnlocked === 'function') {
             setSaturnUnlocked(false);
         }
+        if (typeof setJupiterUnlocked === 'function') {
+            setJupiterUnlocked(false);
+        }
         hubScene.marsUnlocked = false;
         hubScene.saturnUnlocked = false;
+        hubScene.jupiterUnlocked = false;
 
         for (const spot of hubScene.upgradeSpots) {
             spot.level = 1;

@@ -10,6 +10,7 @@ import { sdk } from './core/sdk.js';
 import { Vehicle } from './entities/Vehicle.js';
 import { SpaceHubScene } from './scenes/hub/SpaceHubScene.js';
 import { EarthLevelScene } from './scenes/planets/earth/EarthLevelScene.js';
+import { JupiterLevelScene } from './scenes/planets/jupiter/JupiterLevelScene.js';
 import { MarsLevelScene } from './scenes/planets/mars/MarsLevelScene.js';
 import { SaturnLevelScene } from './scenes/planets/saturn/SaturnLevelScene.js';
 import { HudController } from './ui/hud.js';
@@ -29,6 +30,7 @@ async function bootstrap() {
     const { savedMoney, savedUpgrades, savedTools, ...initialUnlocks } = loadSavedProgress();
     let marsUnlocked = initialUnlocks.marsUnlocked;
     let saturnUnlocked = initialUnlocks.saturnUnlocked;
+    let jupiterUnlocked = Boolean(initialUnlocks.jupiterUnlocked || sdk.loadData(SAVE_KEYS.JUPITER_UNLOCKED, false));
 
     const playerState = {
         pos: new THREE.Vector3(),
@@ -67,6 +69,7 @@ async function bootstrap() {
         if (currentMode === 'earth') return earthScene;
         if (currentMode === 'mars') return marsScene;
         if (currentMode === 'saturn') return saturnScene;
+        if (currentMode === 'jupiter') return jupiterScene;
         return null;
     }
 
@@ -81,7 +84,8 @@ async function bootstrap() {
             savedTools,
             marsUnlocked,
             saturnUnlocked,
-            planetScenes: [earthScene, marsScene, saturnScene]
+            jupiterUnlocked,
+            planetScenes: [earthScene, marsScene, saturnScene, jupiterScene]
         });
     }
 
@@ -97,7 +101,7 @@ async function bootstrap() {
         if (currentMode === 'earth') {
             hud.setHint('EARTH CLEARED! MARS UNLOCKED!');
         }
-        reportCrazyGamesCompletion(33);
+        reportCrazyGamesCompletion(25);
     }
 
     function unlockSaturnWorld() {
@@ -112,7 +116,22 @@ async function bootstrap() {
         if (currentMode === 'mars') {
             hud.setHint('MARS CLEARED! SATURN UNLOCKED!');
         }
-        reportCrazyGamesCompletion(66);
+        reportCrazyGamesCompletion(50);
+    }
+
+    function unlockJupiterWorld() {
+        if (jupiterUnlocked) return;
+        jupiterUnlocked = true;
+        hubScene.jupiterUnlocked = true;
+        hubScene.refreshAllLabels(playerState.money);
+        sdk.saveData(SAVE_KEYS.JUPITER_UNLOCKED, true);
+        playPopSound(1200, 0.12);
+        setTimeout(() => playPopSound(1500, 0.15), 110);
+        hud.showClearBanner('SATURN CLEARED!', 'JUPITER UNLOCKED');
+        if (currentMode === 'saturn') {
+            hud.setHint('SATURN CLEARED! JUPITER UNLOCKED!');
+        }
+        reportCrazyGamesCompletion(75);
     }
 
     const earthScene = new EarthLevelScene(vehicle, updateHUD, {
@@ -137,12 +156,22 @@ async function bootstrap() {
 
     const saturnScene = new SaturnLevelScene(vehicle, updateHUD, {
         ...PLANETS_CONFIG.saturn,
+        onWorldCleared: unlockJupiterWorld
+    });
+
+    if (saturnScene.remaining === 0 && saturnScene.cargoItems.length === 0 && !jupiterUnlocked) {
+        jupiterUnlocked = true;
+        sdk.saveData(SAVE_KEYS.JUPITER_UNLOCKED, true);
+    }
+
+    const jupiterScene = new JupiterLevelScene(vehicle, updateHUD, {
+        ...PLANETS_CONFIG.jupiter,
         onWorldCleared: () => {
             playPopSound(1250, 0.15);
             setTimeout(() => playPopSound(1560, 0.16), 120);
-            hud.showClearBanner('SATURN CLEARED!', 'ALL PLANETS COMPLETED!');
-            if (currentMode === 'saturn') {
-                hud.setHint('SATURN CLEARED! ALL PLANETS COMPLETED!');
+            hud.showClearBanner('JUPITER CLEARED!', 'ALL PLANETS COMPLETED!');
+            if (currentMode === 'jupiter') {
+                hud.setHint('JUPITER CLEARED! ALL PLANETS COMPLETED!');
             }
             reportCrazyGamesCompletion(100);
         }
@@ -151,7 +180,7 @@ async function bootstrap() {
     const hubScene = new SpaceHubScene(
         vehicle,
         (levelId) => {
-            if (levelId === 'earth' || levelId === 'mars' || levelId === 'saturn') {
+            if (levelId === 'earth' || levelId === 'mars' || levelId === 'saturn' || levelId === 'jupiter') {
                 switchMode(levelId);
             }
         },
@@ -183,7 +212,7 @@ async function bootstrap() {
 
         if (mode === 'hub') {
             activeScene = hubScene;
-            hubScene.enter(playerState, savedUpgrades, marsUnlocked, savedTools, saturnUnlocked);
+            hubScene.enter(playerState, savedUpgrades, marsUnlocked, savedTools, saturnUnlocked, jupiterUnlocked);
             hud.setModeUI('hub', HUB_HINT_TEXT);
             sdk.setContext({ zone: 'space_hub' });
         } else if (mode === 'earth') {
@@ -199,8 +228,13 @@ async function bootstrap() {
         } else if (mode === 'saturn') {
             activeScene = saturnScene;
             saturnScene.enter(playerState);
-            hud.setModeUI('saturn', getToolHint());
+            hud.setModeUI('saturn', jupiterUnlocked ? 'SATURN CLEARED! JUPITER UNLOCKED!' : getToolHint());
             sdk.setContext({ zone: 'saturn' });
+        } else if (mode === 'jupiter') {
+            activeScene = jupiterScene;
+            jupiterScene.enter(playerState);
+            hud.setModeUI('jupiter', getToolHint());
+            sdk.setContext({ zone: 'jupiter' });
         }
         updateHUD(false);
     }
@@ -238,10 +272,14 @@ async function bootstrap() {
         setSaturnUnlocked: (val) => {
             saturnUnlocked = Boolean(val);
         },
+        setJupiterUnlocked: (val) => {
+            jupiterUnlocked = Boolean(val);
+        },
         hubScene,
         earthScene,
         marsScene,
         saturnScene,
+        jupiterScene,
         sdk,
         updateHUD,
         switchMode

@@ -13,16 +13,18 @@ export function loadSavedProgress() {
     };
     const marsUnlocked = Boolean(sdk.loadData(SAVE_KEYS.MARS_UNLOCKED, false));
     const saturnUnlocked = Boolean(sdk.loadData(SAVE_KEYS.SATURN_UNLOCKED, false));
+    const jupiterUnlocked = Boolean(sdk.loadData(SAVE_KEYS.JUPITER_UNLOCKED, false));
 
-    return { savedMoney, savedUpgrades, savedTools, marsUnlocked, saturnUnlocked };
+    return { savedMoney, savedUpgrades, savedTools, marsUnlocked, saturnUnlocked, jupiterUnlocked };
 }
 
-export function saveAllProgress({ playerState, savedUpgrades, savedTools, marsUnlocked, saturnUnlocked, planetScenes }) {
+export function saveAllProgress({ playerState, savedUpgrades, savedTools, marsUnlocked, saturnUnlocked, jupiterUnlocked, planetScenes }) {
     sdk.saveData(SAVE_KEYS.MONEY, playerState.money);
     sdk.saveData(SAVE_KEYS.UPGRADES, savedUpgrades);
     sdk.saveData(SAVE_KEYS.TOOLS, savedTools);
     sdk.saveData(SAVE_KEYS.MARS_UNLOCKED, marsUnlocked);
     sdk.saveData(SAVE_KEYS.SATURN_UNLOCKED, saturnUnlocked);
+    sdk.saveData(SAVE_KEYS.JUPITER_UNLOCKED, jupiterUnlocked);
 
     for (const scene of planetScenes) {
         if (scene && (scene.worldDirty || scene.cargoItems.length > 0)) {

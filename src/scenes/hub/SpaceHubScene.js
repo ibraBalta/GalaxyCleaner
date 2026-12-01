@@ -32,6 +32,7 @@ export class SpaceHubScene {
         this.elapsed = 0;
         this.marsUnlocked = false;
         this.saturnUnlocked = false;
+        this.jupiterUnlocked = false;
 
         this.toolsState = createDefaultToolsState();
 
@@ -57,8 +58,9 @@ export class SpaceHubScene {
             { id: 'earth', name: 'EARTH', color: 0x2ecc71, emissive: 0x2980b9, locked: false, comingSoon: false },
             { id: 'mars', name: 'MARS', color: 0xe67e22, emissive: 0xc0392b, locked: true, comingSoon: false },
             { id: 'saturn', name: 'SATURN', color: 0xfacc15, emissive: 0xd97706, locked: true, comingSoon: false, hasRing: true },
-            ...Array.from({ length: 7 }, (_, idx) => ({
-                id: `coming_soon_${idx + 4}`,
+            { id: 'jupiter', name: 'JUPITER', color: 0xf59e0b, emissive: 0xb45309, locked: true, comingSoon: false },
+            ...Array.from({ length: 6 }, (_, idx) => ({
+                id: `coming_soon_${idx + 5}`,
                 name: 'LOCKED',
                 color: 0x64748b,
                 emissive: 0x334155,
@@ -282,6 +284,18 @@ export class SpaceHubScene {
                     26,
                     24
                 );
+            } else if (p.id === 'jupiter') {
+                p.locked = !this.jupiterUnlocked;
+                p.setUnlockedState(this.jupiterUnlocked);
+                drawCardLabel(
+                    p.label,
+                    'JUPITER',
+                    this.jupiterUnlocked ? 'ENTER' : 'CLEAR SATURN',
+                    this.jupiterUnlocked ? '#f59e0b' : '#94a3b8',
+                    this.jupiterUnlocked ? '#f59e0b' : '#f87171',
+                    26,
+                    24
+                );
             }
         }
     }
@@ -334,9 +348,10 @@ export class SpaceHubScene {
         this.applyUpgradeStats(playerState);
     }
 
-    enter(playerState, savedUpgrades = null, marsUnlocked = false, savedTools = null, saturnUnlocked = false) {
+    enter(playerState, savedUpgrades = null, marsUnlocked = false, savedTools = null, saturnUnlocked = false, jupiterUnlocked = false) {
         this.marsUnlocked = Boolean(marsUnlocked);
         this.saturnUnlocked = Boolean(saturnUnlocked);
+        this.jupiterUnlocked = Boolean(jupiterUnlocked);
 
         if (savedUpgrades?.speed) {
             this.upgradeSpots[0].level = Math.min(10, Math.max(1, savedUpgrades.speed));
