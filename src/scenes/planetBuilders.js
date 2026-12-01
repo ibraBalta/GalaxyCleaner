@@ -35,6 +35,15 @@ function fbmSpherical(nx, ny, nz, seed, octaves = 5) {
     return val;
 }
 
+function smoothstep(edge0, edge1, x) {
+    const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
+    return t * t * (3 - 2 * t);
+}
+
+function lerp(a, b, t) {
+    return a + (b - a) * t;
+}
+
 function generatePlanetTextures(type, width = 512, height = 256) {
     const colorCanvas = document.createElement('canvas');
     colorCanvas.width = width;
@@ -74,15 +83,13 @@ function generatePlanetTextures(type, width = 512, height = 256) {
             let r = 0, g = 0, b = 0, bump = 128, rough = 180;
 
             if (type === 'earth') {
-                const n = fbmSpherical(nx, ny, nz, seed, 5);
                 const detail = fbmSpherical(nx * 2.5, ny * 2.5, nz * 2.5, seed + 50, 3);
-                const iceThreshold = 0.86 - n * 0.08;
+                const polarCoast = fbmSpherical(nx * 3.8, ny * 3.8, nz * 3.8, seed + 120, 4);
 
-                if (lat > iceThreshold) {
-                    r = 240; g = 248; b = 255;
-                    bump = 160;
-                    rough = 110;
-                } else if (n < 0.49) {
+                const polarSeaMask = smoothstep(0.76, 0.87, lat);
+                const n = fbmSpherical(nx, ny, nz, seed, 5) * (1 - polarSeaMask * 0.45);
+
+                if (n < 0.49) {
                     const depth = Math.max(0, Math.min(1, (0.49 - n) / 0.25));
                     r = Math.round(14 + (1 - depth) * 28);
                     g = Math.round(68 + (1 - depth) * 85);
@@ -114,43 +121,60 @@ function generatePlanetTextures(type, width = 512, height = 256) {
                         rough = 140;
                     }
                 }
+
+                const isSouth = ny < 0;
+                const baseStart = isSouth ? 0.865 : 0.895;
+                const perturbedLat = lat + (polarCoast - 0.5) * 0.075 + (detail - 0.5) * 0.035;
+                const iceFactor = smoothstep(baseStart, baseStart + 0.035, perturbedLat);
+
+                if (iceFactor > 0) {
+                    const iceShade = 236 + Math.round(detail * 18);
+                    r = Math.round(lerp(r, iceShade - 6, iceFactor));
+                    g = Math.round(lerp(g, iceShade, iceFactor));
+                    b = Math.round(lerp(b, Math.min(255, iceShade + 8), iceFactor));
+                    bump = Math.round(lerp(bump, 155 + detail * 25, iceFactor));
+                    rough = Math.round(lerp(rough, 120, iceFactor));
+                }
             } else if (type === 'mars') {
                 const n = fbmSpherical(nx, ny, nz, seed, 5);
                 const ridge = Math.abs(fbmSpherical(nx * 1.8, ny * 1.8, nz * 1.8, seed + 77, 4) - 0.5) * 2;
                 const crater = fbmSpherical(nx * 4.5, ny * 4.5, nz * 4.5, seed + 99, 2);
 
-                if (lat > 0.9 - n * 0.05) {
-                    r = 242; g = 232; b = 224;
-                    bump = 175;
-                    rough = 145;
+                const tone = n * 0.7 + ridge * 0.3;
+                r = Math.round(135 + tone * 95);
+                g = Math.round(48 + tone * 58);
+                b = Math.round(24 + tone * 32);
+
+                if (crater > 0.68) {
+                    r = Math.round(r * 0.74);
+                    g = Math.round(g * 0.72);
+                    b = Math.round(b * 0.72);
+                    bump = 90;
                 } else {
-                    const tone = n * 0.7 + ridge * 0.3;
-                    r = Math.round(135 + tone * 95);
-                    g = Math.round(48 + tone * 58);
-                    b = Math.round(24 + tone * 32);
-
-                    if (crater > 0.68) {
-                        r = Math.round(r * 0.74);
-                        g = Math.round(g * 0.72);
-                        b = Math.round(b * 0.72);
-                        bump = 90;
-                    } else {
-                        bump = Math.round(115 + tone * 125);
-                    }
-                    rough = 230;
+                    bump = Math.round(115 + tone * 125);
                 }
+                rough = 230;
             } else {
-                const turb = fbmSpherical(nx * 1.2, ny * 4.5, nz * 1.2, seed, 4) * 0.09;
-                const bandCoord = (v + turb) * 18;
-                const band = Math.sin(bandCoord * Math.PI) * 0.5 + 0.5;
-                const fine = Math.sin(bandCoord * Math.PI * 3.2) * 0.5 + 0.5;
-                const swirl = fbmSpherical(nx * 3.5, ny * 6.0, nz * 3.5, seed + 33, 3);
+                const turb = fbmSpherical(nx * 1.4, ny * 5.0, nz * 1.4, seed, 4) * 0.075;
+                const bandCoord = (v + turb) * 20;
+                const mainBand = Math.sin(bandCoord * Math.PI) * 0.5 + 0.5;
+                const subBand = Math.sin(bandCoord * Math.PI * 2.8 + 0.7) * 0.5 + 0.5;
+                const micro = Math.sin(bandCoord * Math.PI * 7.5) * 0.5 + 0.5;
+                const swirl = fbmSpherical(nx * 4.2, ny * 7.5, nz * 4.2, seed + 33, 3);
 
-                const mix = band * 0.6 + fine * 0.2 + swirl * 0.2;
-                r = Math.round(196 + mix * 52);
-                g = Math.round(164 + mix * 54);
-                b = Math.round(108 + mix * 48);
-                bump = Math.round(122 + band * 18);
+                const equatorGlow = 1.0 - smoothstep(0.0, 0.35, lat);
+                const polarTint = smoothstep(0.68, 0.98, lat);
+
+                const mix = mainBand * 0.5 + subBand * 0.24 + micro * 0.1 + swirl * 0.16;
+
+                r = lerp(176, 240, mix) + equatorGlow * 8 - polarTint * 32;
+                g = lerp(136, 204, mix) + equatorGlow * 10 - polarTint * 28;
+                b = lerp(84, 142, mix) + equatorGlow * 12 - polarTint * 14;
+
+                r = Math.max(0, Math.min(255, Math.round(r)));
+                g = Math.max(0, Math.min(255, Math.round(g)));
+                b = Math.max(0, Math.min(255, Math.round(b)));
+                bump = Math.round(120 + mainBand * 20);
                 rough = 155;
             }
 
@@ -232,23 +256,31 @@ function generateSaturnRingTexture(width = 512) {
     for (let x = 0; x < width; x++) {
         const t = x / (width - 1);
         let alpha = 0;
-        let r = 235, g = 205, b = 148;
+        let r = 232, g = 204, b = 152;
 
-        if (t < 0.14) {
-            alpha = t * 1.4;
-            r = 160; g = 140; b = 115;
-        } else if (t < 0.56) {
-            const wave = Math.sin(t * 95) * 0.14 + Math.cos(t * 210) * 0.08;
-            alpha = 0.88 + wave;
-            r = 245; g = 216; b = 158;
+        const fineRinglets =
+            Math.sin(t * 120) * 0.1 +
+            Math.cos(t * 260) * 0.06;
+
+        if (t < 0.07) {
+            alpha = smoothstep(0.0, 0.07, t) * 0.45;
+            r = 185; g = 162; b = 126;
+        } else if (t < 0.55) {
+            const bandShade = Math.sin((t - 0.07) * 24) * 0.5 + 0.5;
+            alpha = 0.86 + fineRinglets * 0.35;
+            r = Math.round(lerp(212, 240, bandShade));
+            g = Math.round(lerp(182, 214, bandShade));
+            b = Math.round(lerp(132, 162, bandShade));
         } else if (t < 0.63) {
-            alpha = 0.06;
-        } else if (t < 0.94) {
-            const wave = Math.sin(t * 130) * 0.12;
-            alpha = 0.68 + wave;
-            r = 224; g = 194; b = 142;
+            alpha = 0.08;
+        } else if (t < 0.93) {
+            const bandShade = Math.cos((t - 0.63) * 32) * 0.5 + 0.5;
+            alpha = 0.82 + fineRinglets * 0.35;
+            r = Math.round(lerp(218, 244, bandShade));
+            g = Math.round(lerp(190, 218, bandShade));
+            b = Math.round(lerp(140, 168, bandShade));
         } else {
-            alpha = (1 - t) * 4.5;
+            alpha = Math.max(0, (1 - t) * 4.5) * 0.55;
         }
 
         const aByte = Math.max(0, Math.min(255, Math.round(alpha * 255)));
@@ -303,7 +335,7 @@ function createAtmosphereMesh(radius, hexColor, intensity = 0.75) {
     return new THREE.Mesh(geo, mat);
 }
 
-function createRingUVGeometry(innerRadius, outerRadius, segments = 72) {
+function createRingUVGeometry(innerRadius, outerRadius, segments = 80) {
     const geo = new THREE.RingGeometry(innerRadius, outerRadius, segments, 1);
     const pos = geo.attributes.position;
     const uv = geo.attributes.uv;
@@ -323,7 +355,6 @@ export function createRealisticPlanetPortal(cfg) {
     const baseAccent = cfg.id === 'earth' ? 0x34d399 : cfg.id === 'mars' ? 0xf97316 : 0xfacc15;
     const radius = cfg.id === 'saturn' ? 1.18 : 1.46;
 
-    // Socle technologique de téléportation
     const basePlinth = new THREE.Mesh(
         new THREE.CylinderGeometry(2.55, 2.85, 0.14, 48),
         new THREE.MeshStandardMaterial({ color: 0x0f172a, metalness: 0.85, roughness: 0.25 })
@@ -380,24 +411,24 @@ export function createRealisticPlanetPortal(cfg) {
     portalBeam.position.y = 1.9;
     group.add(portalBeam);
 
-    // Sphère planétaire haute résolution + textures procédurales
     const textures = generatePlanetTextures(cfg.id);
     const planetMat = new THREE.MeshStandardMaterial({
         map: textures.map,
         bumpMap: textures.bumpMap,
-        bumpScale: cfg.id === 'mars' ? 0.055 : cfg.id === 'earth' ? 0.04 : 0.012,
+        bumpScale: cfg.id === 'mars' ? 0.055 : cfg.id === 'earth' ? 0.04 : 0.015,
         roughnessMap: textures.roughnessMap,
-        roughness: 0.9,
+        roughness: cfg.id === 'saturn' ? 0.76 : 0.9,
         metalness: 0.05,
+        emissive: cfg.id === 'saturn' ? 0x784912 : 0x000000,
+        emissiveIntensity: cfg.id === 'saturn' ? (cfg.locked ? 0.05 : 0.16) : 0,
         color: cfg.locked ? 0x64748b : 0xffffff
     });
 
     const planet = new THREE.Mesh(new THREE.SphereGeometry(radius, 64, 48), planetMat);
     planet.position.y = 2.55;
-    planet.rotation.z = cfg.id === 'earth' ? 0.41 : cfg.id === 'mars' ? 0.44 : 0.47;
+    planet.rotation.z = cfg.id === 'earth' ? 0.41 : cfg.id === 'mars' ? 0.44 : 0.44;
     group.add(planet);
 
-    // Couche de nuages animée (Terre et Mars)
     let clouds = null;
     if (cfg.id === 'earth' || cfg.id === 'mars') {
         const cloudTex = generateCloudTexture(cfg.id === 'earth' ? 501 : 602);
@@ -415,30 +446,32 @@ export function createRealisticPlanetPortal(cfg) {
         planet.add(clouds);
     }
 
-    // Halo atmosphérique Fresnel
     const atmoColor = cfg.id === 'earth' ? 0x38bdf8 : cfg.id === 'mars' ? 0xfb923c : 0xfde047;
-    const atmosphere = createAtmosphereMesh(radius * 1.16, atmoColor, cfg.locked ? 0.18 : 0.72);
+    const atmosphere = createAtmosphereMesh(radius * 1.16, atmoColor, cfg.locked ? 0.18 : 0.65);
     planet.add(atmosphere);
 
-    // Anneaux texturés pour Saturne
     let saturnRing = null;
     if (cfg.hasRing) {
         const ringTex = generateSaturnRingTexture();
-        const ringGeo = createRingUVGeometry(1.48, 2.55, 80);
+        const ringGeo = createRingUVGeometry(1.42, 2.82, 96);
         saturnRing = new THREE.Mesh(
             ringGeo,
             new THREE.MeshStandardMaterial({
                 map: ringTex,
+                emissiveMap: ringTex,
+                emissive: new THREE.Color(0xd99b38),
+                emissiveIntensity: cfg.locked ? 0.12 : 0.38,
                 transparent: true,
-                opacity: cfg.locked ? 0.35 : 0.95,
+                opacity: cfg.locked ? 0.42 : 0.95,
                 side: THREE.DoubleSide,
-                roughness: 0.65,
-                metalness: 0.05,
-                color: cfg.locked ? 0x78716c : 0xffffff
+                depthWrite: false,
+                roughness: 0.45,
+                metalness: 0.08,
+                color: cfg.locked ? 0x78716c : 0xf5deb3
             })
         );
-        saturnRing.rotation.x = Math.PI * 0.46;
-        saturnRing.rotation.y = 0.12;
+        saturnRing.rotation.x = Math.PI * 0.40;
+        saturnRing.rotation.y = 0.1;
         planet.add(saturnRing);
     }
 
@@ -448,7 +481,10 @@ export function createRealisticPlanetPortal(cfg) {
         holoOrbitRing.material.opacity = unlocked ? 0.75 : 0.2;
         portalBeam.material.opacity = unlocked ? 0.095 : 0.015;
         planet.material.color.setHex(unlocked ? 0xffffff : 0x52525b);
-        atmosphere.material.uniforms.uIntensity.value = unlocked ? 0.75 : 0.16;
+        if (cfg.id === 'saturn') {
+            planet.material.emissiveIntensity = unlocked ? 0.16 : 0.05;
+        }
+        atmosphere.material.uniforms.uIntensity.value = unlocked ? 0.65 : 0.16;
 
         if (clouds) {
             clouds.material.opacity = cfg.id === 'earth'
@@ -456,8 +492,9 @@ export function createRealisticPlanetPortal(cfg) {
                 : (unlocked ? 0.26 : 0.08);
         }
         if (saturnRing) {
-            saturnRing.material.color.setHex(unlocked ? 0xffffff : 0x64748b);
-            saturnRing.material.opacity = unlocked ? 0.95 : 0.32;
+            saturnRing.material.color.setHex(unlocked ? 0xf5deb3 : 0x78716c);
+            saturnRing.material.emissiveIntensity = unlocked ? 0.38 : 0.12;
+            saturnRing.material.opacity = unlocked ? 0.95 : 0.42;
         }
     };
 
