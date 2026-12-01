@@ -1,7 +1,15 @@
 import * as THREE from 'three';
 import { playCollectSound, playSellSound } from '../core/audio.js';
 import { sdk } from '../core/sdk.js';
-import { createSeededRandom, encodeBitset, decodeBitset, buildPlanetArena, buildShipBase } from './planetHelpers.js';
+import { encodeBitset, decodeBitset, buildPlanetArena, buildShipBase } from './planetHelpers.js';
+
+function deterministic01(n) {
+    let x = Math.imul((n + 1) ^ 0x9e3779b9, 0x85ebca6b) >>> 0;
+    x ^= x >>> 13;
+    x = Math.imul(x, 0xc2b2ae35) >>> 0;
+    x ^= x >>> 16;
+    return (x >>> 0) / 4294967296;
+}
 
 export class PlanetLevelScene {
     constructor(vehicle, onHUDChange, config = {}) {
@@ -22,11 +30,11 @@ export class PlanetLevelScene {
 
         this.itemConfig = {
             count: config.count || 10000,
-            seed: config.seed || 1337,
+            targetTotalValue: config.targetTotalValue ?? null,
             types: config.types || [
                 { name: 'gold', color: 0xffd700, value: 10, weight: 0.65 },
                 { name: 'silver', color: 0xe2e8f0, value: 5, weight: 0.25 },
-                { name: 'gem', color: 0x38bdf8, value: 25, weight: 0.1 }
+                { name: 'gem', color: 0x38bdf8, value: 22, weight: 0.1 }
             ],
             metalness: config.metalness ?? 0.78,
             roughness: config.roughness ?? 0.22,
@@ -196,29 +204,119 @@ export class PlanetLevelScene {
         if (dirty) this.airMesh.instanceMatrix.needsUpdate = true;
     }
 
-    getSafeRandomPosition(randFn, limit) {
-        let x, z, attempts = 0;
-        do {
-            x = (randFn() * 2 - 1) * limit;
-            z = (randFn() * 2 - 1) * limit;
-            attempts++;
-        } while (Math.hypot(x - this.basePos.x, z - this.basePos.z) < this.safeShipDistance && attempts < 50);
+    getFixedSafePosition(index, limit) {
+        const u1 = deterministic01(index * 7 + 1);
+        const u2 = deterministic01(index * 7 + 2);
+        let x = (u1 * 2 - 1) * limit;
+        let z = (u2 * 2 - 1) * limit;
 
         if (Math.hypot(x - this.basePos.x, z - this.basePos.z) < this.safeShipDistance) {
-            x = Math.abs(this.basePos.x) * (this.basePos.x < 0 ? 0.5 : -0.5);
-            z = Math.abs(this.basePos.z) * (this.basePos.z < 0 ? 0.5 : -0.5);
+            const angle = deterministic01(index * 7 + 3) * Math.PI * 2;
+            const dist = this.safeShipDistance + 2.5 + deterministic01(index * 7 + 4) * (limit * 0.5);
+            x = Math.max(-limit, Math.min(limit, this.basePos.x + Math.cos(angle) * dist));
+            z = Math.max(-limit, Math.min(limit, this.basePos.z + Math.sin(angle) * dist));
         }
         return { x, z };
     }
 
-    pickItemType(randFn) {
-        const r = randFn();
-        let acc = 0;
-        for (const t of this.itemConfig.types) {
-            acc += t.weight;
-            if (r <= acc) return t;
+    buildPlannedItemList(count) {
+        const types = this.itemConfig.types;
+        const target = this.itemConfig.targetTotalValue;
+        const n = types.length;
+
+        if (target == null || n === 0) {
+            const list = new Array(count);
+            for (let i = 0; i < count; i++) {
+                const mix = deterministic01(i * 17 + 9);
+                const posInRatio = ((i * 0.6180339887498949 + mix * 0.35) % 1 + 1) % 1;
+                let acc = 0;
+                let chosen = types[n - 1];
+                for (const t of types) {
+                    acc += t.weight;
+                    if (posInRatio <= acc) {
+                        chosen = t;
+                        break;
+                    }
+                }
+                list[i] = chosen;
+            }
+            return list;
         }
-        return this.itemConfig.types[this.itemConfig.types.length - 1];
+
+        const counts = new Array(n).fill(0);
+        let assigned = 0;
+        for (let t = 0; t < n - 1; t++) {
+            counts[t] = Math.round(count * types[t].weight);
+            assigned += counts[t];
+        }
+        counts[n - 1] = Math.max(0, count - assigned);
+
+        let currentSum = 0;
+        for (let t = 0; t < n; t++) {
+            currentSum += counts[t] * types[t].value;
+        }
+
+        let diff = target - currentSum;
+        let guard = count * 4;
+        while (diff !== 0 && guard-- > 0) {
+            let bestFrom = -1;
+            let bestTo = -1;
+            let bestRemainingDiff = Math.abs(diff);
+
+            for (let from = 0; from < n; from++) {
+                if (counts[from] <= 0) continue;
+                for (let to = 0; to < n; to++) {
+                    if (from === to) continue;
+                    const delta = types[to].value - types[from].value;
+                    const newDiff = diff - delta;
+                    if (Math.abs(newDiff) < bestRemainingDiff) {
+                        bestRemainingDiff = Math.abs(newDiff);
+                        bestFrom = from;
+                        bestTo = to;
+                    }
+                }
+            }
+
+            if (bestFrom === -1) break;
+            counts[bestFrom]--;
+            counts[bestTo]++;
+            diff -= (types[bestTo].value - types[bestFrom].value);
+        }
+
+        const planned = new Array(count);
+        let cursor = 0;
+        for (let t = 0; t < n; t++) {
+            for (let k = 0; k < counts[t]; k++) {
+                planned[cursor++] = types[t];
+            }
+        }
+
+        for (let i = count - 1; i > 0; i--) {
+            const j = Math.floor(deterministic01(i * 31 + 17) * (i + 1));
+            const tmp = planned[i];
+            planned[i] = planned[j];
+            planned[j] = tmp;
+        }
+
+        return planned;
+    }
+
+    buildFurrowSpots(furrowLimit, rows) {
+        const spots = [];
+        const span = furrowLimit * 2;
+        const step = span / rows;
+        const zStep = 0.85;
+
+        for (let r = 0; r < rows; r++) {
+            const rowCenterX = -furrowLimit + step * (r + 0.5);
+            for (let z = -furrowLimit; z <= furrowLimit; z += zStep) {
+                if (Math.hypot(rowCenterX - this.basePos.x, z - this.basePos.z) < this.safeShipDistance) {
+                    continue;
+                }
+                spots.push({ rowIdx: r, rowCenterX, z });
+            }
+        }
+        return spots;
     }
 
     setupItems() {
@@ -268,12 +366,13 @@ export class PlanetLevelScene {
         if (!indices?.length) return;
         const limit = this.arenaHalfSize - 1.5;
 
-        for (const idx of indices) {
+        for (let k = 0; k < indices.length; k++) {
+            const idx = indices[k];
             if (idx < 0 || idx >= this.itemConfig.count) continue;
-            const pos = this.getSafeRandomPosition(Math.random, limit);
+            const pos = this.getFixedSafePosition(idx * 13 + k, limit);
             this.active[idx] = 1;
             this.posX[idx] = pos.x;
-            this.posY[idx] = this.radiusArr[idx] + 0.4 + Math.random() * 2.2;
+            this.posY[idx] = this.radiusArr[idx] + 0.5;
             this.posZ[idx] = pos.z;
             this.velX[idx] = this.velY[idx] = this.velZ[idx] = 0;
             this.syncInstanceMatrix(idx);
@@ -310,48 +409,48 @@ export class PlanetLevelScene {
         sdk.clearData([this.saveKey]);
     }
 
-    generateItemLayoutPos(i, rand, limit, piles) {
+    generateFixedLayoutPos(i, count, limit, piles, furrowSpots = null) {
         if (this.itemConfig.spawnLayout === 'rows') {
-            const rows = Math.max(2, this.itemConfig.rowCount);
-            const spread = this.itemConfig.rowSpread;
+            const furrowLimit = this.arenaHalfSize - 1.2;
+            const maxSpread = 0.48;
             const maxH = this.itemConfig.rowHeight;
-            const step = (limit * 2) / rows;
+            const spots = furrowSpots && furrowSpots.length > 0
+                ? furrowSpots
+                : this.buildFurrowSpots(furrowLimit, Math.max(2, this.itemConfig.rowCount));
 
-            const off = rand() * 2 - 1;
-            const x = Math.max(-limit, Math.min(limit, -limit + step * ((i % rows) + 0.5) + off * spread));
-            const z = (rand() * 2 - 1) * limit;
-            if (Math.hypot(x - this.basePos.x, z - this.basePos.z) >= this.safeShipDistance) {
-                return { x, z, yOffset: (1 - Math.abs(off)) * maxH + rand() * 0.25 };
+            const spot = spots[i % spots.length];
+            const jitterX = (deterministic01(i * 5 + 1) * 2 - 1) * maxSpread;
+            const jitterZ = (deterministic01(i * 5 + 2) * 2 - 1) * 0.42;
+
+            let x = Math.max(-furrowLimit, Math.min(furrowLimit, spot.rowCenterX + jitterX));
+            let z = Math.max(-furrowLimit, Math.min(furrowLimit, spot.z + jitterZ));
+
+            if (Math.hypot(x - this.basePos.x, z - this.basePos.z) < this.safeShipDistance) {
+                x = spot.rowCenterX;
+                z = spot.z;
             }
-            for (let attempt = 0; attempt < 25; attempt++) {
-                const aOff = rand() * 2 - 1;
-                const ax = Math.max(-limit, Math.min(limit, -limit + step * (Math.floor(rand() * rows) + 0.5) + aOff * spread));
-                const az = (rand() * 2 - 1) * limit;
-                if (Math.hypot(ax - this.basePos.x, az - this.basePos.z) >= this.safeShipDistance) {
-                    return { x: ax, z: az, yOffset: (1 - Math.abs(aOff)) * maxH + rand() * 0.25 };
-                }
-            }
-            const safe = this.getSafeRandomPosition(rand, limit);
-            return { x: safe.x, z: safe.z, yOffset: rand() * 0.4 };
+
+            const normOff = Math.min(1, Math.abs(jitterX) / maxSpread);
+            return { x, z, yOffset: (1 - normOff) * maxH };
         }
 
         const pile = piles[i % piles.length];
-        const angle = rand() * Math.PI * 2;
-        const rNorm = Math.pow(rand(), 0.65);
-        let x = Math.max(-limit, Math.min(limit, pile.x + Math.cos(angle) * rNorm * pile.radius));
-        let z = Math.max(-limit, Math.min(limit, pile.z + Math.sin(angle) * rNorm * pile.radius));
+        const goldenAngle = i * 2.399963229728653;
+        const rNorm = Math.sqrt(((i % 128) + 0.5) / 128);
+        let x = Math.max(-limit, Math.min(limit, pile.x + Math.cos(goldenAngle) * rNorm * pile.radius));
+        let z = Math.max(-limit, Math.min(limit, pile.z + Math.sin(goldenAngle) * rNorm * pile.radius));
         if (Math.hypot(x - this.basePos.x, z - this.basePos.z) < this.safeShipDistance) {
-            const safe = this.getSafeRandomPosition(rand, limit);
+            const safe = this.getFixedSafePosition(i, limit);
             x = safe.x;
             z = safe.z;
         }
-        return { x, z, yOffset: (1 - rNorm) * pile.height + rand() * 0.6 };
+        return { x, z, yOffset: (1 - rNorm) * pile.height };
     }
 
     spawnItems(forceFresh = false) {
         const count = this.itemConfig.count;
-        const rand = createSeededRandom(this.itemConfig.seed);
         const tmpColor = new THREE.Color();
+        const plannedItems = this.buildPlannedItemList(count);
 
         let savedActive = null;
         let savedCargoIndices = [];
@@ -380,44 +479,53 @@ export class PlanetLevelScene {
 
         const limit = this.arenaHalfSize - 1.2;
         const piles = [];
+        const furrowSpots = this.itemConfig.spawnLayout === 'rows'
+            ? this.buildFurrowSpots(this.arenaHalfSize - 1.2, Math.max(2, this.itemConfig.rowCount))
+            : null;
+
         if (this.itemConfig.spawnLayout !== 'rows') {
             for (let p = 0; p < this.itemConfig.pileCount; p++) {
-                const radius = 4.5 + rand() * 3.0;
-                let px, pz, attempts = 0;
-                do {
-                    px = (rand() - 0.5) * this.arenaHalfSize * 1.7;
-                    pz = (rand() - 0.5) * this.arenaHalfSize * 1.7;
-                    attempts++;
-                } while (Math.hypot(px - this.basePos.x, pz - this.basePos.z) < this.safeShipDistance + radius && attempts < 60);
-                piles.push({ x: px, z: pz, radius, height: 2.2 + rand() * 1.5 });
+                const radius = 4.5 + ((p * 37) % 30) / 10;
+                const angle = p * 2.399963229728653;
+                const dist = 12 + ((p * 29) % (this.arenaHalfSize - 16));
+                let px = Math.max(-limit, Math.min(limit, Math.cos(angle) * dist));
+                let pz = Math.max(-limit, Math.min(limit, Math.sin(angle) * dist));
+                if (Math.hypot(px - this.basePos.x, pz - this.basePos.z) < this.safeShipDistance + radius) {
+                    const safe = this.getFixedSafePosition(p * 97 + 11, limit);
+                    px = safe.x;
+                    pz = safe.z;
+                }
+                piles.push({ x: px, z: pz, radius, height: 2.2 + ((p * 19) % 15) / 10 });
             }
         }
 
         let activeCount = 0;
+
         for (let i = 0; i < count; i++) {
-            const type = this.pickItemType(rand);
+            const type = plannedItems[i];
             this.valueArr[i] = type.value;
             this.colorHexArr[i] = type.color;
             tmpColor.setHex(type.color);
             this.instancedItems.setColorAt(i, tmpColor);
 
-            const { x, z, yOffset } = this.generateItemLayoutPos(i, rand, limit, piles);
-            const s = 0.78 + rand() * 0.45;
-            this.scaleX[i] = s * (0.85 + rand() * 0.3);
-            this.scaleY[i] = s * (0.75 + rand() * 0.35);
-            this.scaleZ[i] = s * (0.85 + rand() * 0.3);
+            const { x, z, yOffset } = this.generateFixedLayoutPos(i, count, limit, piles, furrowSpots);
+            const s = 0.85 + ((i * 13) % 25) / 100;
+            this.scaleX[i] = s;
+            this.scaleY[i] = s * 0.9;
+            this.scaleZ[i] = s;
             this.radiusArr[i] = 0.27 * s;
 
             this.posX[i] = x;
             this.posY[i] = this.radiusArr[i] + yOffset;
             this.posZ[i] = z;
             this.velX[i] = this.velY[i] = this.velZ[i] = 0;
-            this.rotX[i] = rand() * Math.PI * 2;
-            this.rotY[i] = rand() * Math.PI * 2;
-            this.rotZ[i] = rand() * Math.PI * 2;
+            this.rotX[i] = (i * 0.7) % (Math.PI * 2);
+            this.rotY[i] = (i * 1.1) % (Math.PI * 2);
+            this.rotZ[i] = (i * 0.4) % (Math.PI * 2);
 
-            this.active[i] = savedActive ? savedActive[i] : 1;
-            if (this.active[i]) activeCount++;
+            const isActive = savedActive ? savedActive[i] : 1;
+            this.active[i] = isActive;
+            if (isActive) activeCount++;
             this.syncInstanceMatrix(i);
         }
 

@@ -20,8 +20,9 @@ export class EarthLevelScene extends PlanetLevelScene {
             geometry: itemConfig.geometry || new THREE.DodecahedronGeometry(0.32, 0),
             spawnLayout: 'rows',
             rowCount: itemConfig.rowCount ?? 18,
-            rowSpread: itemConfig.rowSpread ?? 0.45,
+            rowSpread: Math.min(itemConfig.rowSpread ?? 0.32, 0.34),
             rowHeight: itemConfig.rowHeight ?? 0.85,
+            safeShipMargin: itemConfig.safeShipMargin ?? 2.2,
             onWorldCleared: () => {
                 this.bloomCornField(true);
                 userOnWorldCleared?.();

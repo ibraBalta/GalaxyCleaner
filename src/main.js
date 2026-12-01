@@ -44,7 +44,7 @@ async function bootstrap() {
         equippedTool: savedTools.equipped
     };
 
-    const camera = new THREE.PerspectiveCamera(55, window.innerWidth / window.innerHeight, 0.1, 300);
+    const camera = new THREE.PerspectiveCamera(55, window.innerWidth / window.innerHeight, 0.1, 450);
     const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     renderer.setSize(window.innerWidth, window.innerHeight);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -186,12 +186,12 @@ async function bootstrap() {
 
     const earthScene = new EarthLevelScene(vehicle, updateHUD, {
         count: 10000,
-        seed: 1337,
+        targetTotalValue: 100000,
         onWorldCleared: unlockMarsWorld,
         types: [
             { name: 'gold', color: 0xffd700, value: 10, weight: 0.65 },
             { name: 'silver', color: 0xe2e8f0, value: 5, weight: 0.25 },
-            { name: 'gem', color: 0x38bdf8, value: 25, weight: 0.1 }
+            { name: 'gem', color: 0x38bdf8, value: 22, weight: 0.1 }
         ]
     });
 
@@ -202,12 +202,12 @@ async function bootstrap() {
 
     const marsScene = new MarsLevelScene(vehicle, updateHUD, {
         count: 15000,
-        seed: 4242,
+        targetTotalValue: 300000,
         onWorldCleared: unlockSaturnWorld,
         types: [
-            { name: 'pyrite', color: 0xf97316, value: 25, weight: 0.6 },
-            { name: 'cobalt', color: 0x60a5fa, value: 55, weight: 0.28 },
-            { name: 'aether', color: 0xe879f9, value: 120, weight: 0.12 }
+            { name: 'pyrite', color: 0xf97316, value: 12, weight: 0.6 },
+            { name: 'cobalt', color: 0x60a5fa, value: 25, weight: 0.28 },
+            { name: 'aether', color: 0xe879f9, value: 48, weight: 0.12 }
         ]
     });
 
@@ -218,7 +218,7 @@ async function bootstrap() {
 
     const saturnScene = new SaturnLevelScene(vehicle, updateHUD, {
         count: 20000,
-        seed: 7777,
+        targetTotalValue: 600000,
         onWorldCleared: () => {
             playPopSound(1250, 0.15);
             setTimeout(() => playPopSound(1560, 0.16), 120);
@@ -232,9 +232,9 @@ async function bootstrap() {
             } catch {}
         },
         types: [
-            { name: 'heliodor', color: 0xfacc15, value: 60, weight: 0.58 },
-            { name: 'cryo_ring', color: 0x38bdf8, value: 130, weight: 0.28 },
-            { name: 'starlight', color: 0xf472b6, value: 280, weight: 0.14 }
+            { name: 'heliodor', color: 0xfacc15, value: 18, weight: 0.58 },
+            { name: 'cryo_ring', color: 0x38bdf8, value: 36, weight: 0.28 },
+            { name: 'starlight', color: 0xf472b6, value: 68, weight: 0.14 }
         ]
     });
 

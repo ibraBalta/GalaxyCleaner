@@ -40,13 +40,19 @@ export function buildPlanetArena(scene, cfg) {
     const len = half * 2;
     const style = cfg.fenceStyle || 'wood';
 
-    const ground = new THREE.Mesh(
-        new THREE.PlaneGeometry(len, len),
-        new THREE.MeshStandardMaterial({ color: cfg.groundColor, roughness: cfg.groundRoughness })
-    );
-    ground.rotation.x = -Math.PI / 2;
-    ground.receiveShadow = true;
-    scene.add(ground);
+    if (style !== 'none') {
+        const ground = new THREE.Mesh(
+            new THREE.PlaneGeometry(len, len),
+            new THREE.MeshStandardMaterial({ color: cfg.groundColor, roughness: cfg.groundRoughness })
+        );
+        ground.rotation.x = -Math.PI / 2;
+        ground.receiveShadow = true;
+        scene.add(ground);
+    }
+
+    if (style === 'none') {
+        return;
+    }
 
     if (style === 'canyon') {
         const rand = createSeededRandom(9421);
@@ -64,28 +70,32 @@ export function buildPlanetArena(scene, cfg) {
         });
         const rockGeo = new THREE.DodecahedronGeometry(1, 1);
 
-        // Talus continu placé strictement à l'extérieur de la zone de jeu
         const baseH = 4.2;
+        const southBaseH = 0.35;
         const baseThick = 6.0;
         const bankOffset = half + baseThick * 0.5;
         const bankH = new THREE.BoxGeometry(len + baseThick * 2, baseH, baseThick);
+        const southBankH = new THREE.BoxGeometry(len + baseThick * 2, southBaseH, baseThick);
         const bankV = new THREE.BoxGeometry(baseThick, baseH, len);
-        for (const [geo, x, z] of [
-            [bankH, 0, -bankOffset],
-            [bankH, 0, bankOffset],
-            [bankV, -bankOffset, 0],
-            [bankV, bankOffset, 0]
+
+        for (const [geo, x, z, h] of [
+            [bankH, 0, -bankOffset, baseH],
+            [southBankH, 0, bankOffset, southBaseH],
+            [bankV, -bankOffset, 0, baseH],
+            [bankV, bankOffset, 0, baseH]
         ]) {
             const m = new THREE.Mesh(geo, baseMat);
-            m.position.set(x, baseH * 0.5 - 0.1, z);
+            m.position.set(x, h * 0.5 - 0.1, z);
             m.receiveShadow = true;
             wallGroup.add(m);
         }
 
-        // Blocs rocheux irréguliers décalés vers l'extérieur pour ne couvrir aucun item
         const step = 3.2;
         const placeCliffSegment = (pos, wallDir, isXWall) => {
-            const h1 = 5.5 + rand() * 3.8;
+            const isSouthWall = isXWall && wallDir === 1;
+            const heightScale = isSouthWall ? 0.12 : 1;
+
+            const h1 = (5.5 + rand() * 3.8) * heightScale;
             const along1 = 2.6 + rand() * 1.4;
             const depth1 = 2.6 + rand() * 1.2;
             const out1 = half + depth1 * 0.95 + rand() * 0.4;
@@ -99,6 +109,8 @@ export function buildPlanetArena(scene, cfg) {
             boulder1.rotation.set((rand() - 0.5) * 0.25, rand() * Math.PI, (rand() - 0.5) * 0.25);
             boulder1.castShadow = boulder1.receiveShadow = true;
             wallGroup.add(boulder1);
+
+            if (isSouthWall) return;
 
             const h2 = 7.5 + rand() * 5.0;
             const along2 = 3.2 + rand() * 1.8;
@@ -127,7 +139,6 @@ export function buildPlanetArena(scene, cfg) {
         return;
     }
 
-    // Clôture en bois standard ou avec portail à droite ('wood' / 'wood_gate')
     const hasRightGate = style === 'wood_gate';
     const gateHalfGap = 4.5;
 

@@ -1,236 +1,272 @@
 import * as THREE from 'three';
 import { PlanetLevelScene } from './PlanetLevelScene.js';
+import { createSeededRandom } from './planetHelpers.js';
 
 export class SaturnLevelScene extends PlanetLevelScene {
     constructor(vehicle, onHUDChange, itemConfig = {}) {
         const userOnWorldCleared = itemConfig.onWorldCleared;
+        const ringRadius = itemConfig.ringRadius ?? 46;
+        const centerPos = new THREE.Vector3(0, 0, 0);
+
         super(vehicle, onHUDChange, {
             ...itemConfig,
-            saveKey: 'gc_world_saturn_v1',
-            skyColor: 0x1a1025,
-            fogNear: 55,
-            fogFar: 165,
-            groundColor: 0xd9a05b,
+            count: itemConfig.count ?? 20000,
+            arenaHalfSize: ringRadius,
+            basePos: centerPos,
+            baseRadius: itemConfig.baseRadius ?? 7.2,
+            safeShipMargin: itemConfig.safeShipMargin ?? 10.5,
+            saveKey: 'gc_world_saturn_ring_v1',
+            skyColor: 0x03050c,
+            fogNear: 90,
+            fogFar: 290,
+            groundColor: 0xc99654,
             groundRoughness: 0.72,
-            fenceStyle: 'canyon',
-            wallBaseColor: 0x78350f,
-            wallTopColor: 0xb45309,
-            padRingColor: 0xfacc15,
-            shipAccentColor: 0xfacc15,
-            geometry: itemConfig.geometry || new THREE.OctahedronGeometry(0.36, 1),
-            pileCount: itemConfig.pileCount ?? 110,
+            fenceStyle: 'none',
+            padRingColor: 0x38bdf8,
+            shipAccentColor: 0x38bdf8,
+            geometry: itemConfig.geometry || new THREE.SphereGeometry(0.32, 14, 10),
+            pileCount: itemConfig.pileCount ?? 48,
             onWorldCleared: () => {
                 this.activateRingHarmony(true);
                 userOnWorldCleared?.();
             }
         });
 
+        this.ringRadius = ringRadius;
+        this.ringSpinSpeed = 0.075;
         this.saturnTime = 0;
-        this.ringParticles = null;
-        this.floatingMonoliths = [];
-        this.windStreams = [];
         this.harmonyActive = false;
         this.harmonyProgress = 0;
         this.celebrationParticles = [];
+        this.rotatingRingGroup = new THREE.Group();
+        this.scene.add(this.rotatingRingGroup);
 
-        this.setupSaturnSkyAndRings();
-        this.setupMonoliths();
-        this.pushInitialItemsOutOfMonoliths();
-        this.setupWindStreams();
+        this.setupUniverseBackdrop();
+        this.setupRotatingRingSurface();
+        this.setupAmbientIceChunks();
+        this.redistributeItemsOnRing();
 
         if (this.remaining === 0 && this.cargoItems.length === 0) {
             this.activateRingHarmony(false);
         }
     }
 
-    setupSaturnSkyAndRings() {
-        const ringGroup = new THREE.Group();
-        ringGroup.position.set(0, 18, -75);
-        ringGroup.rotation.x = 0.42;
-        ringGroup.rotation.z = -0.22;
+    createRingSurfaceTexture() {
+        const size = 1024;
+        const canvas = document.createElement('canvas');
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext('2d');
+        const cx = size / 2;
+        const cy = size / 2;
+        const maxR = size / 2;
 
-        const ringConfigs = [
-            { inner: 42, outer: 56, color: 0xfde68a, opacity: 0.42 },
-            { inner: 58, outer: 76, color: 0xf59e0b, opacity: 0.35 },
-            { inner: 79, outer: 92, color: 0x38bdf8, opacity: 0.25 }
-        ];
+        ctx.clearRect(0, 0, size, size);
 
-        for (const r of ringConfigs) {
-            const mesh = new THREE.Mesh(
-                new THREE.RingGeometry(r.inner, r.outer, 72),
-                new THREE.MeshBasicMaterial({
-                    color: r.color,
-                    side: THREE.DoubleSide,
-                    transparent: true,
-                    opacity: r.opacity,
-                    depthWrite: false
-                })
-            );
-            ringGroup.add(mesh);
+        const rand = createSeededRandom(9941);
+        const steps = 420;
+        for (let i = 0; i < steps; i++) {
+            const t = i / steps;
+            const r = t * maxR;
+            if (t < 0.14) continue;
+
+            const isCassini = t > 0.64 && t < 0.695;
+            const isEncke = t > 0.86 && t < 0.875;
+
+            let color;
+            let alpha;
+
+            if (isCassini) {
+                color = '22, 18, 15';
+                alpha = 0.85;
+            } else if (isEncke) {
+                color = '30, 26, 22';
+                alpha = 0.7;
+            } else if (t < 0.35) {
+                color = '158, 122, 82';
+                alpha = 0.45 + rand() * 0.2;
+            } else if (t < 0.64) {
+                const shade = Math.floor(205 + rand() * 45);
+                color = `${shade}, ${Math.floor(shade * 0.84)}, ${Math.floor(shade * 0.58)}`;
+                alpha = 0.75 + rand() * 0.22;
+            } else {
+                const shade = Math.floor(190 + rand() * 40);
+                color = `${shade}, ${Math.floor(shade * 0.88)}, ${Math.floor(shade * 0.74)}`;
+                alpha = 0.65 + rand() * 0.2;
+            }
+
+            ctx.beginPath();
+            ctx.arc(cx, cy, r, 0, Math.PI * 2);
+            ctx.strokeStyle = `rgba(${color}, ${alpha})`;
+            ctx.lineWidth = (maxR / steps) * 1.45;
+            ctx.stroke();
         }
-        this.skyRings = ringGroup;
-        this.scene.add(ringGroup);
 
-        const titan = new THREE.Mesh(
-            new THREE.SphereGeometry(9, 24, 24),
-            new THREE.MeshStandardMaterial({ color: 0xfbbf24, roughness: 0.85 })
-        );
-        titan.position.set(-72, 34, -95);
-        this.scene.add(titan);
+        const tex = new THREE.CanvasTexture(canvas);
+        tex.colorSpace = THREE.SRGBColorSpace;
+        tex.anisotropy = 4;
+        return tex;
+    }
 
-        const enceladus = new THREE.Mesh(
-            new THREE.SphereGeometry(4.5, 20, 20),
-            new THREE.MeshStandardMaterial({ color: 0xe0f2fe, emissive: 0x0284c7, emissiveIntensity: 0.25, roughness: 0.3 })
-        );
-        enceladus.position.set(68, 26, -85);
-        this.scene.add(enceladus);
+    setupUniverseBackdrop() {
+        const rand = createSeededRandom(5150);
+        const starCount = 2400;
+        const positions = new Float32Array(starCount * 3);
+        const colors = new Float32Array(starCount * 3);
+        const palette = [0xffffff, 0xfef08a, 0xbae6fd, 0xfde68a, 0xe0f2fe];
+        const tmpColor = new THREE.Color();
 
-        const bandMat = new THREE.MeshBasicMaterial({
-            color: 0xfef3c7,
+        for (let i = 0; i < starCount; i++) {
+            const theta = rand() * Math.PI * 2;
+            const phi = Math.acos(2 * rand() - 1);
+            const dist = 160 + rand() * 110;
+            positions[i * 3] = dist * Math.sin(phi) * Math.cos(theta);
+            positions[i * 3 + 1] = Math.max(-35, dist * Math.cos(phi) * 0.75 + 15);
+            positions[i * 3 + 2] = dist * Math.sin(phi) * Math.sin(theta);
+
+            const brightness = 0.55 + rand() * 0.45;
+            tmpColor.setHex(palette[i % palette.length]).multiplyScalar(brightness);
+            colors[i * 3] = tmpColor.r;
+            colors[i * 3 + 1] = tmpColor.g;
+            colors[i * 3 + 2] = tmpColor.b;
+        }
+
+        const starGeo = new THREE.BufferGeometry();
+        starGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+        starGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+
+        const starMat = new THREE.PointsMaterial({
+            size: 1.25,
+            vertexColors: true,
+            transparent: true,
+            opacity: 0.92,
+            depthWrite: false
+        });
+        this.stars = new THREE.Points(starGeo, starMat);
+        this.scene.add(this.stars);
+
+        const nebulaGeo = new THREE.RingGeometry(110, 220, 48);
+        const nebulaMat = new THREE.MeshBasicMaterial({
+            color: 0x1e293b,
+            side: THREE.DoubleSide,
             transparent: true,
             opacity: 0.14,
             depthWrite: false
         });
-        for (let z = -36; z <= 36; z += 12) {
-            const band = new THREE.Mesh(new THREE.PlaneGeometry(this.arenaHalfSize * 1.95, 3.2), bandMat);
-            band.rotation.x = -Math.PI / 2;
-            band.position.set(0, 0.015, z);
-            this.scene.add(band);
-        }
+        const nebula = new THREE.Mesh(nebulaGeo, nebulaMat);
+        nebula.position.set(0, 45, -160);
+        nebula.rotation.set(0.4, 0.2, 0.35);
+        this.scene.add(nebula);
     }
 
-    setupMonoliths() {
-        const pillarMat = new THREE.MeshStandardMaterial({
-            color: 0x451a03,
-            metalness: 0.45,
-            roughness: 0.45
-        });
-        const crystalMat = new THREE.MeshStandardMaterial({
-            color: 0xfacc15,
-            emissive: 0xd97706,
-            emissiveIntensity: 0.55,
-            roughness: 0.2
-        });
+    setupRotatingRingSurface() {
+        const rMax = this.ringRadius;
+        const ringTex = this.createRingSurfaceTexture();
 
-        const spots = [
-            [-16, 14, 2.0],
-            [16, -15, 2.2],
-            [22, 20, 1.9],
-            [-20, -6, 2.1],
-            [4, 24, 1.8],
-            [-6, -24, 2.0]
+        const mainDisc = new THREE.Mesh(
+            new THREE.CylinderGeometry(rMax, rMax + 0.6, 0.45, 96),
+            new THREE.MeshStandardMaterial({
+                map: ringTex,
+                color: 0xffe8c2,
+                roughness: 0.72,
+                metalness: 0.12
+            })
+        );
+        mainDisc.position.y = -0.225;
+        mainDisc.receiveShadow = true;
+        this.rotatingRingGroup.add(mainDisc);
+
+        const grooveSpecs = [
+            { rIn: rMax * 0.64, rOut: rMax * 0.69, color: 0x090d16, opacity: 0.78 },
+            { rIn: rMax * 0.965, rOut: rMax * 0.995, color: 0xfde68a, opacity: 0.35 }
         ];
 
-        for (let idx = 0; idx < spots.length; idx++) {
-            const [mx, mz, radius] = spots[idx];
-            if (Math.hypot(mx - this.basePos.x, mz - this.basePos.z) < this.safeShipDistance + radius) continue;
-
-            const group = new THREE.Group();
-            group.position.set(mx, 0, mz);
-
-            const base = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.85, radius, 1.4, 8), pillarMat);
-            base.position.y = 0.7;
-            base.castShadow = base.receiveShadow = true;
-            group.add(base);
-
-            const crystal = new THREE.Mesh(new THREE.OctahedronGeometry(radius * 0.72, 0), crystalMat);
-            crystal.position.y = 2.6;
-            crystal.scale.set(0.85, 1.65, 0.85);
-            crystal.castShadow = true;
-            group.add(crystal);
-
-            const halo = new THREE.Mesh(
-                new THREE.TorusGeometry(radius * 0.95, 0.06, 8, 24),
-                new THREE.MeshBasicMaterial({ color: 0xfde047 })
+        for (const g of grooveSpecs) {
+            const band = new THREE.Mesh(
+                new THREE.RingGeometry(g.rIn, g.rOut, 96),
+                new THREE.MeshBasicMaterial({
+                    color: g.color,
+                    side: THREE.DoubleSide,
+                    transparent: true,
+                    opacity: g.opacity,
+                    depthWrite: false
+                })
             );
-            halo.rotation.x = Math.PI / 2;
-            halo.position.y = 2.6;
-            group.add(halo);
-
-            this.scene.add(group);
-            this.floatingMonoliths.push({
-                x: mx,
-                z: mz,
-                radius: radius * 0.95,
-                height: 4.2,
-                crystal,
-                halo,
-                phase: idx * 1.4
-            });
+            band.rotation.x = -Math.PI / 2;
+            band.position.y = 0.012;
+            this.rotatingRingGroup.add(band);
         }
     }
 
-    pushInitialItemsOutOfMonoliths() {
-        if (!this.floatingMonoliths?.length) return;
-        const limit = this.arenaHalfSize - 1.2;
+    setupAmbientIceChunks() {
+        const chunkCount = 190;
+        const geo = new THREE.IcosahedronGeometry(0.45, 0);
+        const mat = new THREE.MeshStandardMaterial({
+            color: 0xe2e8f0,
+            roughness: 0.55,
+            metalness: 0.15
+        });
 
-        for (let i = 0; i < this.itemConfig.count; i++) {
-            if (!this.active[i]) continue;
-            let x = this.posX[i];
-            let z = this.posZ[i];
-            const r = this.radiusArr[i];
-            let moved = false;
+        const instancedChunks = new THREE.InstancedMesh(geo, mat, chunkCount);
+        const rand = createSeededRandom(7331);
+        const dummy = new THREE.Object3D();
+        const color = new THREE.Color();
+        const tintPalette = [0xfef3c7, 0xe0f2fe, 0xd6d3d1, 0xfde68a];
 
-            for (const m of this.floatingMonoliths) {
-                const dx = x - m.x;
-                const dz = z - m.z;
-                const minD = m.radius + r + 0.15;
-                const dSq = dx * dx + dz * dz;
-                if (dSq < minD * minD) {
-                    const d = Math.sqrt(dSq) || 0.001;
-                    const nx = dSq > 0.0001 ? dx / d : Math.cos(i);
-                    const nz = dSq > 0.0001 ? dz / d : Math.sin(i);
-                    x = Math.max(-limit, Math.min(limit, m.x + nx * minD));
-                    z = Math.max(-limit, Math.min(limit, m.z + nz * minD));
-                    moved = true;
-                }
-            }
+        for (let i = 0; i < chunkCount; i++) {
+            const angle = rand() * Math.PI * 2;
+            const radius = this.ringRadius + 1.2 + rand() * 9.5;
+            const y = (rand() - 0.5) * 3.8;
 
-            if (moved) {
-                this.posX[i] = x;
-                this.posZ[i] = z;
-                this.syncInstanceMatrix(i);
-            }
+            dummy.position.set(Math.cos(angle) * radius, y, Math.sin(angle) * radius);
+            dummy.rotation.set(rand() * Math.PI, rand() * Math.PI, rand() * Math.PI);
+
+            const scale = 0.35 + rand() * 1.15;
+            dummy.scale.set(scale, scale * (0.6 + rand() * 0.5), scale);
+            dummy.updateMatrix();
+            instancedChunks.setMatrixAt(i, dummy.matrix);
+
+            color.setHex(tintPalette[i % tintPalette.length]);
+            instancedChunks.setColorAt(i, color);
+        }
+
+        instancedChunks.instanceMatrix.needsUpdate = true;
+        if (instancedChunks.instanceColor) {
+            instancedChunks.instanceColor.needsUpdate = true;
+        }
+        this.rotatingRingGroup.add(instancedChunks);
+    }
+
+    redistributeItemsOnRing() {
+        const hasSave = Boolean(this.loadSavedBitsOnly());
+        if (hasSave) return;
+
+        const maxR = this.ringRadius - 1.6;
+        const minR = this.safeShipDistance + 0.5;
+        const count = this.itemConfig.count;
+
+        for (let i = 0; i < count; i++) {
+            const angle = i * 2.399963229728653;
+            const radius = minR + Math.sqrt((i + 0.5) / count) * (maxR - minR);
+            const x = Math.cos(angle) * radius;
+            const z = Math.sin(angle) * radius;
+
+            this.posX[i] = x;
+            this.posZ[i] = z;
+            this.posY[i] = this.radiusArr[i] + 0.1 + ((i * 7) % 14) / 10;
+            this.velX[i] = this.velY[i] = this.velZ[i] = 0;
+            this.syncInstanceMatrix(i);
         }
         this.instancedItems.instanceMatrix.needsUpdate = true;
     }
 
-    setupWindStreams() {
-        const vortexSpots = [
-            [-8, 18],
-            [20, 4],
-            [6, -18]
-        ];
-
-        vortexSpots.forEach(([vx, vz], idx) => {
-            const group = new THREE.Group();
-            group.position.set(vx, 0.05, vz);
-
-            const outerRing = new THREE.Mesh(
-                new THREE.RingGeometry(3.6, 4.1, 36),
-                new THREE.MeshBasicMaterial({ color: 0xfacc15, side: THREE.DoubleSide, transparent: true, opacity: 0.55 })
-            );
-            outerRing.rotation.x = -Math.PI / 2;
-            group.add(outerRing);
-
-            const innerRing = new THREE.Mesh(
-                new THREE.RingGeometry(1.6, 2.1, 32),
-                new THREE.MeshBasicMaterial({ color: 0x38bdf8, side: THREE.DoubleSide, transparent: true, opacity: 0.65 })
-            );
-            innerRing.rotation.x = -Math.PI / 2;
-            innerRing.position.y = 0.02;
-            group.add(innerRing);
-
-            this.scene.add(group);
-            this.windStreams.push({
-                x: vx,
-                z: vz,
-                radius: 4.1,
-                outerRing,
-                innerRing,
-                phase: idx * 2.0
-            });
-        });
+    loadSavedBitsOnly() {
+        try {
+            const raw = window.CrazyGames?.SDK?.data?.getItem?.(this.saveKey);
+            return raw ? JSON.parse(raw) : null;
+        } catch {
+            return null;
+        }
     }
 
     activateRingHarmony(animate = true) {
@@ -239,7 +275,7 @@ export class SaturnLevelScene extends PlanetLevelScene {
             this.harmonyProgress = 0.01;
             const colors = [0xfacc15, 0x38bdf8, 0xfde047, 0xffffff];
             const geo = new THREE.OctahedronGeometry(0.28, 0);
-            for (let i = 0; i < 100; i++) {
+            for (let i = 0; i < 90; i++) {
                 const mat = new THREE.MeshBasicMaterial({
                     color: colors[i % colors.length],
                     transparent: true,
@@ -247,7 +283,7 @@ export class SaturnLevelScene extends PlanetLevelScene {
                 });
                 const mesh = new THREE.Mesh(geo, mat);
                 const angle = Math.random() * Math.PI * 2;
-                const radius = Math.random() * (this.arenaHalfSize - 4);
+                const radius = this.baseRadius + Math.random() * (this.ringRadius - this.baseRadius - 2);
                 mesh.position.set(Math.cos(angle) * radius, 0.6 + Math.random() * 1.5, Math.sin(angle) * radius);
                 this.scene.add(mesh);
 
@@ -268,8 +304,8 @@ export class SaturnLevelScene extends PlanetLevelScene {
 
     spawnItems(forceFresh = false) {
         super.spawnItems(forceFresh);
-        this.pushInitialItemsOutOfMonoliths?.();
         if (forceFresh) {
+            this.redistributeItemsOnRing();
             this.harmonyActive = false;
             this.harmonyProgress = 0;
         } else if (this.remaining === 0 && this.cargoItems.length === 0) {
@@ -277,29 +313,41 @@ export class SaturnLevelScene extends PlanetLevelScene {
         }
     }
 
-    onPlanetUpdate(frameDt) {
+    onPlanetUpdate(frameDt, playerState) {
         this.saturnTime += frameDt;
+        const spinDelta = this.ringSpinSpeed * frameDt;
 
-        if (this.skyRings) {
-            this.skyRings.rotation.z = -0.22 + Math.sin(this.saturnTime * 0.25) * 0.04;
+        this.rotatingRingGroup.rotation.y += spinDelta;
+        if (this.stars) {
+            this.stars.rotation.y += spinDelta * 0.1;
+        }
+
+        const maxPlayerR = this.ringRadius - 1.8;
+        const distFromCenter = Math.hypot(playerState.pos.x, playerState.pos.z);
+        if (distFromCenter > maxPlayerR && distFromCenter > 0.0001) {
+            const nx = playerState.pos.x / distFromCenter;
+            const nz = playerState.pos.z / distFromCenter;
+            playerState.pos.x = nx * maxPlayerR;
+            playerState.pos.z = nz * maxPlayerR;
+            const vn = playerState.vel.x * nx + playerState.vel.z * nz;
+            if (vn > 0) {
+                playerState.vel.x -= vn * nx;
+                playerState.vel.z -= vn * nz;
+            }
+        }
+
+        const cosS = Math.cos(spinDelta);
+        const sinS = Math.sin(spinDelta);
+        for (let i = 0; i < this.itemConfig.count; i++) {
+            if (!this.active[i]) continue;
+            const x = this.posX[i];
+            const z = this.posZ[i];
+            this.posX[i] = x * cosS - z * sinS;
+            this.posZ[i] = x * sinS + z * cosS;
         }
 
         if (this.harmonyActive && this.harmonyProgress < 1) {
             this.harmonyProgress = Math.min(1, this.harmonyProgress + frameDt * 0.6);
-        }
-
-        for (const m of this.floatingMonoliths) {
-            m.crystal.rotation.y += frameDt * (this.harmonyActive ? 2.6 : 1.1);
-            m.crystal.position.y = 2.6 + Math.sin(this.saturnTime * 2.2 + m.phase) * 0.25;
-            m.halo.rotation.z += frameDt * 1.8;
-            if (this.harmonyActive) {
-                m.halo.scale.setScalar(1 + Math.sin(this.saturnTime * 4 + m.phase) * 0.15);
-            }
-        }
-
-        for (const w of this.windStreams) {
-            w.outerRing.rotation.z += frameDt * 1.8;
-            w.innerRing.rotation.z -= frameDt * 2.8;
         }
 
         for (let i = this.celebrationParticles.length - 1; i >= 0; i--) {
@@ -322,72 +370,20 @@ export class SaturnLevelScene extends PlanetLevelScene {
     }
 
     onStepItemPhysics(i, dt, x, y, z, vx, vy, vz, r) {
-        for (let w = 0; w < this.windStreams.length; w++) {
-            const stream = this.windStreams[w];
-            const dx = stream.x - x;
-            const dz = stream.z - z;
-            const dSq = dx * dx + dz * dz;
-            if (dSq < stream.radius * stream.radius && y < 3.2) {
-                const dist = Math.sqrt(dSq) || 0.001;
-                const nx = dx / dist;
-                const nz = dz / dist;
-                const factor = 1 - dist / stream.radius;
-                vy += (14 + factor * 10) * dt;
-                vx += (-nz * 11 * factor + nx * 3) * dt;
-                vz += (nx * 11 * factor + nz * 3) * dt;
+        const maxItemR = this.ringRadius - r - 0.5;
+        const rSq = x * x + z * z;
+        if (rSq > maxItemR * maxItemR && rSq > 0.0001) {
+            const d = Math.sqrt(rSq);
+            const nx = x / d;
+            const nz = z / d;
+            x = nx * maxItemR;
+            z = nz * maxItemR;
+            const vn = vx * nx + vz * nz;
+            if (vn > 0) {
+                vx -= 1.35 * vn * nx;
+                vz -= 1.35 * vn * nz;
             }
         }
-
-        for (let k = 0; k < this.floatingMonoliths.length; k++) {
-            const m = this.floatingMonoliths[k];
-            if (y - r >= m.height) continue;
-
-            const dx = x - m.x;
-            const dz = z - m.z;
-            const minDist = m.radius + r;
-            const dSq = dx * dx + dz * dz;
-
-            if (dSq < minDist * minDist) {
-                const dist = Math.sqrt(dSq) || 0.001;
-                const nx = dSq > 0.0001 ? dx / dist : 1;
-                const nz = dSq > 0.0001 ? dz / dist : 0;
-                x = m.x + nx * minDist;
-                z = m.z + nz * minDist;
-
-                const vn = vx * nx + vz * nz;
-                if (vn < 0) {
-                    vx -= 1.45 * vn * nx;
-                    vz -= 1.45 * vn * nz;
-                }
-            }
-        }
-
         return { x, y, z, vx, vy, vz };
-    }
-
-    onPlanetPhysicsPostStep(dt, playerState) {
-        const pRad = playerState.bodyRadius || 1.45;
-        for (let k = 0; k < this.floatingMonoliths.length; k++) {
-            const m = this.floatingMonoliths[k];
-            const dx = playerState.pos.x - m.x;
-            const dz = playerState.pos.z - m.z;
-            const minDist = m.radius + pRad;
-            const dSq = dx * dx + dz * dz;
-
-            if (dSq < minDist * minDist) {
-                const dist = Math.sqrt(dSq) || 0.001;
-                const nx = dSq > 0.0001 ? dx / dist : 1;
-                const nz = dSq > 0.0001 ? dz / dist : 0;
-
-                playerState.pos.x = m.x + nx * minDist;
-                playerState.pos.z = m.z + nz * minDist;
-
-                const vn = playerState.vel.x * nx + playerState.vel.z * nz;
-                if (vn < 0) {
-                    playerState.vel.x -= 1.15 * vn * nx;
-                    playerState.vel.z -= 1.15 * vn * nz;
-                }
-            }
-        }
     }
 }
