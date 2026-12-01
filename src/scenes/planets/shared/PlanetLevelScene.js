@@ -5,7 +5,6 @@ import { SuctionStreaks } from '../../../effects/SuctionStreaks.js';
 import { encodeBitset, decodeBitset } from '../../../utils/bitset.js';
 import { buildPlanetArena, buildShipBase } from './arenaBuilders.js';
 import {
-    getFixedSafePosition,
     buildPlannedItemList,
     buildFurrowSpots,
     buildDefaultPiles,
@@ -57,6 +56,8 @@ export class PlanetLevelScene {
         this.cargoItems = [];
         this.sellingItems = [];
         this.holeOpenProgress = 0;
+        this._cachedPiles = [];
+        this._cachedFurrowSpots = null;
 
         this.setupLights();
         buildPlanetArena(this.scene, {
@@ -142,21 +143,66 @@ export class PlanetLevelScene {
         this.instancedItems.setMatrixAt(i, this.dummy.matrix);
     }
 
+    ensureDefaultLayoutCaches() {
+        const limit = this.arenaHalfSize - 1.2;
+        if (this.itemConfig.spawnLayout === 'rows') {
+            if (!this._cachedFurrowSpots) {
+                this._cachedFurrowSpots = buildFurrowSpots(
+                    limit,
+                    Math.max(2, this.itemConfig.rowCount),
+                    this.basePos,
+                    this.safeShipDistance
+                );
+            }
+        } else if (!this._cachedPiles.length) {
+            this._cachedPiles = buildDefaultPiles(
+                this.arenaHalfSize,
+                limit,
+                this.itemConfig.pileCount,
+                this.basePos,
+                this.safeShipDistance
+            );
+        }
+    }
+
+    getInitialItemPosition(i) {
+        this.ensureDefaultLayoutCaches();
+        const limit = this.arenaHalfSize - 1.2;
+        const { x, z, yOffset } = generateFixedLayoutPos(
+            i,
+            this.itemConfig,
+            this.arenaHalfSize,
+            limit,
+            this.basePos,
+            this.safeShipDistance,
+            this._cachedPiles,
+            this._cachedFurrowSpots
+        );
+        return {
+            x,
+            y: this.radiusArr[i] + yOffset,
+            z
+        };
+    }
+
+    onAfterItemsRestored(indices) {}
+
     scatterDropItems(indices) {
         if (!indices?.length) return;
-        const limit = this.arenaHalfSize - 1.5;
 
         for (let k = 0; k < indices.length; k++) {
             const idx = indices[k];
             if (idx < 0 || idx >= this.itemConfig.count) continue;
-            const pos = getFixedSafePosition(idx * 13 + k, limit, this.basePos, this.safeShipDistance);
+            const pos = this.getInitialItemPosition(idx);
             this.active[idx] = 1;
             this.posX[idx] = pos.x;
-            this.posY[idx] = this.radiusArr[idx] + 0.5;
+            this.posY[idx] = pos.y;
             this.posZ[idx] = pos.z;
             this.velX[idx] = this.velY[idx] = this.velZ[idx] = 0;
             this.syncInstanceMatrix(idx);
         }
+
+        this.onAfterItemsRestored(indices);
 
         let alive = 0;
         for (let i = 0; i < this.itemConfig.count; i++) if (this.active[i]) alive++;
@@ -219,14 +265,7 @@ export class PlanetLevelScene {
             this.clearWorldSave();
         }
 
-        const limit = this.arenaHalfSize - 1.2;
-        const furrowSpots = this.itemConfig.spawnLayout === 'rows'
-            ? buildFurrowSpots(limit, Math.max(2, this.itemConfig.rowCount), this.basePos, this.safeShipDistance)
-            : null;
-
-        const piles = this.itemConfig.spawnLayout !== 'rows'
-            ? buildDefaultPiles(this.arenaHalfSize, limit, this.itemConfig.pileCount, this.basePos, this.safeShipDistance)
-            : [];
+        this.ensureDefaultLayoutCaches();
 
         let activeCount = 0;
 
@@ -237,25 +276,16 @@ export class PlanetLevelScene {
             tmpColor.setHex(type.color);
             this.instancedItems.setColorAt(i, tmpColor);
 
-            const { x, z, yOffset } = generateFixedLayoutPos(
-                i,
-                this.itemConfig,
-                this.arenaHalfSize,
-                limit,
-                this.basePos,
-                this.safeShipDistance,
-                piles,
-                furrowSpots
-            );
             const s = 0.85 + ((i * 13) % 25) / 100;
             this.scaleX[i] = s;
             this.scaleY[i] = s * 0.9;
             this.scaleZ[i] = s;
             this.radiusArr[i] = 0.27 * s;
 
-            this.posX[i] = x;
-            this.posY[i] = this.radiusArr[i] + yOffset;
-            this.posZ[i] = z;
+            const pos = this.getInitialItemPosition(i);
+            this.posX[i] = pos.x;
+            this.posY[i] = pos.y;
+            this.posZ[i] = pos.z;
             this.velX[i] = this.velY[i] = this.velZ[i] = 0;
             this.rotX[i] = (i * 0.7) % (Math.PI * 2);
             this.rotY[i] = (i * 1.1) % (Math.PI * 2);

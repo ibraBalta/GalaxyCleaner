@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import { SAVE_KEYS } from '../../../config/saveKeys.js';
-import { sdk } from '../../../core/sdk.js';
 import { CelebrationBurst } from '../../../effects/CelebrationBurst.js';
 import { PlanetLevelScene } from '../shared/PlanetLevelScene.js';
 import {
@@ -12,7 +11,7 @@ import {
 export class SaturnLevelScene extends PlanetLevelScene {
     constructor(vehicle, onHUDChange, itemConfig = {}) {
         const userOnWorldCleared = itemConfig.onWorldCleared;
-        const ringRadius = itemConfig.ringRadius ?? 46;
+        const ringRadius = itemConfig.ringRadius ?? 60;
         const centerPos = new THREE.Vector3(0, 0, 0);
 
         super(vehicle, onHUDChange, {
@@ -40,7 +39,7 @@ export class SaturnLevelScene extends PlanetLevelScene {
         });
 
         this.ringRadius = ringRadius;
-        this.ringSpinSpeed = 0.075;
+        this.ringSpinSpeed = 0.18;
         this.saturnTime = 0;
         this.harmonyActive = false;
         this.harmonyProgress = 0;
@@ -49,7 +48,7 @@ export class SaturnLevelScene extends PlanetLevelScene {
         this.scene.add(this.rotatingRingGroup);
 
         this.stars = setupSaturnBackdrop(this.scene);
-        setupSaturnRingSurface(this.rotatingRingGroup, this.ringRadius);
+        setupSaturnRingSurface(this.scene, this.rotatingRingGroup, this.ringRadius, this.safeShipDistance);
         setupSaturnIceChunks(this.rotatingRingGroup, this.ringRadius);
 
         this.celebration = new CelebrationBurst(this.scene, {
@@ -78,9 +77,6 @@ export class SaturnLevelScene extends PlanetLevelScene {
     }
 
     redistributeItemsOnRing() {
-        const hasSave = Boolean(sdk.loadData(this.saveKey, null));
-        if (hasSave) return;
-
         const maxR = this.ringRadius - 1.6;
         const minR = this.safeShipDistance + 0.5;
         const count = this.itemConfig.count;
@@ -112,8 +108,8 @@ export class SaturnLevelScene extends PlanetLevelScene {
 
     spawnItems(forceFresh = false) {
         super.spawnItems(forceFresh);
+        this.redistributeItemsOnRing();
         if (forceFresh) {
-            this.redistributeItemsOnRing();
             this.harmonyActive = false;
             this.harmonyProgress = 0;
         } else if (this.remaining === 0 && this.cargoItems.length === 0) {
@@ -146,10 +142,12 @@ export class SaturnLevelScene extends PlanetLevelScene {
 
         const cosS = Math.cos(spinDelta);
         const sinS = Math.sin(spinDelta);
+        const fixedCenterR2 = this.safeShipDistance * this.safeShipDistance;
         for (let i = 0; i < this.itemConfig.count; i++) {
             if (!this.active[i]) continue;
             const x = this.posX[i];
             const z = this.posZ[i];
+            if (x * x + z * z < fixedCenterR2) continue;
             this.posX[i] = x * cosS - z * sinS;
             this.posZ[i] = x * sinS + z * cosS;
         }

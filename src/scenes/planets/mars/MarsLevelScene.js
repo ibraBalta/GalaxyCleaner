@@ -71,34 +71,40 @@ export class MarsLevelScene extends PlanetLevelScene {
     }
 
     getFixedMarsPileCenters() {
+        if (this._marsPileCenters) return this._marsPileCenters;
+
         const half = this.arenaHalfSize || 45;
         const limit = half - 5.5;
-        const centers = [];
         const totalPiles = this.itemConfig.pileCount || 54;
 
         const cols = 8;
         const rows = 8;
         const cellW = (limit * 2) / cols;
         const cellD = (limit * 2) / rows;
+        const candidates = [];
 
         let idx = 0;
-        for (let r = 0; r < rows && centers.length < totalPiles; r++) {
-            for (let c = 0; c < cols && centers.length < totalPiles; c++) {
+        for (let r = 0; r < rows; r++) {
+            for (let c = 0; c < cols; c++) {
                 const jx = (deterministic01(idx * 11 + 1, MARS_SALT) * 2 - 1) * (cellW * 0.32);
                 const jz = (deterministic01(idx * 11 + 2, MARS_SALT) * 2 - 1) * (cellD * 0.32);
                 const px = -limit + (c + 0.5) * cellW + jx;
                 const pz = -limit + (r + 0.5) * cellD + jz;
                 const radius = 3.2 + deterministic01(idx * 11 + 3, MARS_SALT) * 1.9;
                 const height = 1.4 + deterministic01(idx * 11 + 4, MARS_SALT) * 1.4;
+                const orderKey = deterministic01(idx * 11 + 5, MARS_SALT);
                 idx++;
 
                 if (Math.hypot(px - this.basePos.x, pz - this.basePos.z) < this.safeShipDistance + radius + 1.5) {
                     continue;
                 }
 
-                centers.push({ x: px, z: pz, radius, height });
+                candidates.push({ x: px, z: pz, radius, height, orderKey });
             }
         }
+
+        candidates.sort((a, b) => a.orderKey - b.orderKey);
+        const centers = candidates.slice(0, totalPiles).map(({ x, z, radius, height }) => ({ x, z, radius, height }));
 
         let extra = 0;
         while (centers.length < totalPiles && extra < 120) {
@@ -117,81 +123,110 @@ export class MarsLevelScene extends PlanetLevelScene {
             centers.push({ x: px, z: pz, radius, height });
         }
 
+        this._marsPileCenters = centers;
         return centers;
+    }
+
+    pushCoordsOutOfRocks(x, z, r) {
+        if (!this.rocks?.length) return { x, z };
+        const limit = this.arenaHalfSize - 1.2;
+        let outX = x;
+        let outZ = z;
+
+        for (let k = 0; k < this.rocks.length; k++) {
+            const rock = this.rocks[k];
+            const dx = outX - rock.x;
+            const dz = outZ - rock.z;
+            const minD = rock.radius + r + 0.12;
+            const dSq = dx * dx + dz * dz;
+            if (dSq < minD * minD) {
+                const d = Math.sqrt(dSq) || 0.001;
+                const nx = dSq > 0.0001 ? dx / d : Math.cos(k + 1);
+                const nz = dSq > 0.0001 ? dz / d : Math.sin(k + 1);
+                outX = Math.max(-limit, Math.min(limit, rock.x + nx * minD));
+                outZ = Math.max(-limit, Math.min(limit, rock.z + nz * minD));
+            }
+        }
+
+        return { x: outX, z: outZ };
+    }
+
+    getInitialItemPosition(i) {
+        const count = this.itemConfig.count;
+        const limit = (this.arenaHalfSize || 45) - 1.2;
+        const piles = this.getFixedMarsPileCenters();
+        if (!piles.length) {
+            return super.getInitialItemPosition(i);
+        }
+
+        const itemsPerPile = Math.ceil(count / piles.length);
+        const pIdx = i % piles.length;
+        const slot = Math.floor(i / piles.length);
+        const pile = piles[pIdx];
+
+        const angle = i * 2.399963229728653;
+        const rNorm = Math.sqrt(((slot % itemsPerPile) + 0.5) / itemsPerPile);
+        let x = pile.x + Math.cos(angle) * rNorm * pile.radius;
+        let z = pile.z + Math.sin(angle) * rNorm * pile.radius;
+
+        const distToShip = Math.hypot(x - this.basePos.x, z - this.basePos.z);
+        if (distToShip < this.safeShipDistance) {
+            const safeAngle = deterministic01(i * 19 + 7, MARS_SALT) * Math.PI * 2;
+            const safeDist = this.safeShipDistance + 2.0 + deterministic01(i * 19 + 8, MARS_SALT) * 6.0;
+            x = this.basePos.x + Math.cos(safeAngle) * safeDist;
+            z = this.basePos.z + Math.sin(safeAngle) * safeDist;
+        }
+
+        x = Math.max(-limit, Math.min(limit, x));
+        z = Math.max(-limit, Math.min(limit, z));
+
+        const r = this.radiusArr?.[i] || 0.27;
+        const clear = this.pushCoordsOutOfRocks(x, z, r);
+
+        return {
+            x: clear.x,
+            y: r + (1 - rNorm) * pile.height,
+            z: clear.z
+        };
     }
 
     arrangeFixedMarsPiles() {
         const count = this.itemConfig.count;
-        const limit = (this.arenaHalfSize || 45) - 1.2;
-        const piles = this.getFixedMarsPileCenters();
-        if (!piles.length) return;
-
-        const itemsPerPile = Math.ceil(count / piles.length);
-
         for (let i = 0; i < count; i++) {
-            const pIdx = i % piles.length;
-            const slot = Math.floor(i / piles.length);
-            const pile = piles[pIdx];
-
-            const angle = i * 2.399963229728653;
-            const rNorm = Math.sqrt(((slot % itemsPerPile) + 0.5) / itemsPerPile);
-            let x = pile.x + Math.cos(angle) * rNorm * pile.radius;
-            let z = pile.z + Math.sin(angle) * rNorm * pile.radius;
-
-            const distToShip = Math.hypot(x - this.basePos.x, z - this.basePos.z);
-            if (distToShip < this.safeShipDistance) {
-                const safeAngle = deterministic01(i * 19 + 7, MARS_SALT) * Math.PI * 2;
-                const safeDist = this.safeShipDistance + 2.0 + deterministic01(i * 19 + 8, MARS_SALT) * 6.0;
-                x = this.basePos.x + Math.cos(safeAngle) * safeDist;
-                z = this.basePos.z + Math.sin(safeAngle) * safeDist;
-            }
-
-            x = Math.max(-limit, Math.min(limit, x));
-            z = Math.max(-limit, Math.min(limit, z));
-
-            this.posX[i] = x;
-            this.posZ[i] = z;
-            this.posY[i] = this.radiusArr[i] + (1 - rNorm) * pile.height;
+            const pos = this.getInitialItemPosition(i);
+            this.posX[i] = pos.x;
+            this.posY[i] = pos.y;
+            this.posZ[i] = pos.z;
             this.velX[i] = this.velY[i] = this.velZ[i] = 0;
             this.syncInstanceMatrix(i);
         }
-
         this.instancedItems.instanceMatrix.needsUpdate = true;
     }
 
     pushInitialItemsOutOfRocks() {
-        if (!this.rocks.length) return;
-        const limit = this.arenaHalfSize - 1.2;
-
+        if (!this.rocks?.length) return;
         for (let i = 0; i < this.itemConfig.count; i++) {
             if (!this.active[i]) continue;
-            let x = this.posX[i];
-            let z = this.posZ[i];
-            const r = this.radiusArr[i];
-            let moved = false;
-
-            for (const rock of this.rocks) {
-                const dx = x - rock.x;
-                const dz = z - rock.z;
-                const minD = rock.radius + r + 0.12;
-                const dSq = dx * dx + dz * dz;
-                if (dSq < minD * minD) {
-                    const d = Math.sqrt(dSq) || 0.001;
-                    const nx = dSq > 0.0001 ? dx / d : Math.cos(i);
-                    const nz = dSq > 0.0001 ? dz / d : Math.sin(i);
-                    x = Math.max(-limit, Math.min(limit, rock.x + nx * minD));
-                    z = Math.max(-limit, Math.min(limit, rock.z + nz * minD));
-                    moved = true;
-                }
-            }
-
-            if (moved) {
-                this.posX[i] = x;
-                this.posZ[i] = z;
+            const clear = this.pushCoordsOutOfRocks(this.posX[i], this.posZ[i], this.radiusArr[i]);
+            if (clear.x !== this.posX[i] || clear.z !== this.posZ[i]) {
+                this.posX[i] = clear.x;
+                this.posZ[i] = clear.z;
                 this.syncInstanceMatrix(i);
             }
         }
         this.instancedItems.instanceMatrix.needsUpdate = true;
+    }
+
+    onAfterItemsRestored(indices) {
+        if (!this.rocks?.length || !indices?.length) return;
+        for (let k = 0; k < indices.length; k++) {
+            const i = indices[k];
+            if (!this.active[i]) continue;
+            const clear = this.pushCoordsOutOfRocks(this.posX[i], this.posZ[i], this.radiusArr[i]);
+            this.posX[i] = clear.x;
+            this.posZ[i] = clear.z;
+            this.syncInstanceMatrix(i);
+        }
     }
 
     spawnMartianColony(animate = true) {

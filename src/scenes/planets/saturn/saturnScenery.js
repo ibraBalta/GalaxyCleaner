@@ -111,8 +111,9 @@ export function setupSaturnBackdrop(scene) {
     return stars;
 }
 
-export function setupSaturnRingSurface(rotatingRingGroup, ringRadius) {
+export function setupSaturnRingSurface(scene, rotatingRingGroup, ringRadius, fixedCenterRadius = 17.7) {
     const rMax = ringRadius;
+    const rCenter = Math.min(fixedCenterRadius, rMax - 1);
     const ringTex = createRingSurfaceTexture();
 
     const mainDisc = new THREE.Mesh(
@@ -128,14 +129,28 @@ export function setupSaturnRingSurface(rotatingRingGroup, ringRadius) {
     mainDisc.receiveShadow = true;
     rotatingRingGroup.add(mainDisc);
 
+    const fixedCenterDisc = new THREE.Mesh(
+        new THREE.CylinderGeometry(rCenter, rCenter, 0.454, 72),
+        new THREE.MeshStandardMaterial({
+            map: ringTex,
+            color: 0xffe8c2,
+            roughness: 0.72,
+            metalness: 0.12
+        })
+    );
+    fixedCenterDisc.position.y = -0.223;
+    fixedCenterDisc.receiveShadow = true;
+    scene.add(fixedCenterDisc);
+
     const grooveSpecs = [
         { rIn: rMax * 0.64, rOut: rMax * 0.69, color: 0x090d16, opacity: 0.78 },
         { rIn: rMax * 0.965, rOut: rMax * 0.995, color: 0xfde68a, opacity: 0.35 }
     ];
 
     for (const g of grooveSpecs) {
+        if (g.rOut <= rCenter) continue;
         const band = new THREE.Mesh(
-            new THREE.RingGeometry(g.rIn, g.rOut, 96),
+            new THREE.RingGeometry(Math.max(g.rIn, rCenter), g.rOut, 96),
             new THREE.MeshBasicMaterial({
                 color: g.color,
                 side: THREE.DoubleSide,
