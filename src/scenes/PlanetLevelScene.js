@@ -258,10 +258,13 @@ export class PlanetLevelScene {
 
         let diff = target - currentSum;
         let guard = count * 4;
+        const visited = new Set();
         while (diff !== 0 && guard-- > 0) {
+            visited.add(diff);
             let bestFrom = -1;
             let bestTo = -1;
-            let bestRemainingDiff = Math.abs(diff);
+            let bestNewDiff = diff;
+            let minNewAbsDiff = Infinity;
 
             for (let from = 0; from < n; from++) {
                 if (counts[from] <= 0) continue;
@@ -269,8 +272,9 @@ export class PlanetLevelScene {
                     if (from === to) continue;
                     const delta = types[to].value - types[from].value;
                     const newDiff = diff - delta;
-                    if (Math.abs(newDiff) < bestRemainingDiff) {
-                        bestRemainingDiff = Math.abs(newDiff);
+                    if (!visited.has(newDiff) && Math.abs(newDiff) < minNewAbsDiff) {
+                        minNewAbsDiff = Math.abs(newDiff);
+                        bestNewDiff = newDiff;
                         bestFrom = from;
                         bestTo = to;
                     }
@@ -280,7 +284,7 @@ export class PlanetLevelScene {
             if (bestFrom === -1) break;
             counts[bestFrom]--;
             counts[bestTo]++;
-            diff -= (types[bestTo].value - types[bestFrom].value);
+            diff = bestNewDiff;
         }
 
         const planned = new Array(count);
