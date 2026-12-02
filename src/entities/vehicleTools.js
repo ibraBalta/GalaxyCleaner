@@ -3,8 +3,10 @@ import * as THREE from 'three';
 export function buildVehicleToolVisuals(toolVisualGroup, equippedTool, skin, pushWidthScale, pushLengthScale) {
     toolVisualGroup.clear();
     toolVisualGroup.userData.doubleSword = null;
+    toolVisualGroup.userData.bazooka = null;
     if (toolVisualGroup.parent) {
         toolVisualGroup.parent.userData.doubleSword = null;
+        toolVisualGroup.parent.userData.bazooka = null;
     }
 
     const nozzleMat = new THREE.MeshStandardMaterial({
@@ -143,7 +145,6 @@ export function buildVehicleToolVisuals(toolVisualGroup, equippedTool, skin, pus
         const slashDiscs = {};
 
         for (const [key, side] of [['left', -1], ['right', 1]]) {
-            // Fixation latérale collée au flanc du véhicule
             const bracket = new THREE.Mesh(
                 new THREE.BoxGeometry(0.28, 0.16, 0.24),
                 bracketMat
@@ -152,7 +153,6 @@ export function buildVehicleToolVisuals(toolVisualGroup, equippedTool, skin, pus
             bracket.castShadow = true;
             toolVisualGroup.add(bracket);
 
-            // Pivot rotatif parallèle au côté du robot (aucune collision avec la carrosserie)
             const pivot = new THREE.Group();
             pivot.position.set(side * 0.8, 0.78, -0.05);
 
@@ -171,7 +171,6 @@ export function buildVehicleToolVisuals(toolVisualGroup, equippedTool, skin, pus
             guard.castShadow = true;
             pivot.add(guard);
 
-            // Lame principale vers l'avant
             const frontBlade = new THREE.Mesh(
                 new THREE.BoxGeometry(0.05, 0.18, 1.05),
                 bladeMat
@@ -189,7 +188,6 @@ export function buildVehicleToolVisuals(toolVisualGroup, equippedTool, skin, pus
             frontTip.position.set(0, 0, -1.24);
             pivot.add(frontTip);
 
-            // Contre-lame arrière pour la rotation rapide
             const rearBlade = new THREE.Mesh(
                 new THREE.BoxGeometry(0.05, 0.15, 0.65),
                 bladeMat
@@ -207,7 +205,6 @@ export function buildVehicleToolVisuals(toolVisualGroup, equippedTool, skin, pus
             rearTip.position.set(0, 0, 0.81);
             pivot.add(rearTip);
 
-            // Halo de rotation visible uniquement quand les lames tournent
             const slashMat = new THREE.MeshBasicMaterial({
                 color: 0x34d399,
                 transparent: true,
@@ -260,7 +257,7 @@ export function buildVehicleToolVisuals(toolVisualGroup, equippedTool, skin, pus
         const bandMat = new THREE.MeshStandardMaterial({
             color: 0xef4444,
             emissive: 0x991b1b,
-            emissiveIntensity: 0.45,
+            emissiveIntensity: 0.55,
             metalness: 0.45,
             roughness: 0.3
         });
@@ -287,50 +284,63 @@ export function buildVehicleToolVisuals(toolVisualGroup, equippedTool, skin, pus
             bazookaGroup.add(collar);
         }
 
+        // Sous-groupe mobile du canon pour l'animation de recul au tir
+        const recoilBarrelGroup = new THREE.Group();
+
         const barrel = new THREE.Mesh(
-            new THREE.CylinderGeometry(0.21, 0.21, 1.85, 18),
+            new THREE.CylinderGeometry(0.22, 0.22, 1.9, 18),
             tubeMat
         );
         barrel.rotation.x = Math.PI / 2;
         barrel.position.set(0, 0, -0.18);
         barrel.castShadow = true;
-        bazookaGroup.add(barrel);
+        recoilBarrelGroup.add(barrel);
 
         const frontBell = new THREE.Mesh(
-            new THREE.CylinderGeometry(0.27, 0.22, 0.26, 18),
+            new THREE.CylinderGeometry(0.29, 0.23, 0.28, 18),
             bandMat
         );
         frontBell.rotation.x = Math.PI / 2;
-        frontBell.position.set(0, 0, -1.08);
+        frontBell.position.set(0, 0, -1.1);
         frontBell.castShadow = true;
-        bazookaGroup.add(frontBell);
+        recoilBarrelGroup.add(frontBell);
 
         const rearBell = new THREE.Mesh(
-            new THREE.CylinderGeometry(0.2, 0.26, 0.22, 18),
+            new THREE.CylinderGeometry(0.21, 0.27, 0.24, 18),
             bandMat
         );
         rearBell.rotation.x = Math.PI / 2;
-        rearBell.position.set(0, 0, 0.72);
+        rearBell.position.set(0, 0, 0.74);
         rearBell.castShadow = true;
-        bazookaGroup.add(rearBell);
+        recoilBarrelGroup.add(rearBell);
 
         const warhead = new THREE.Mesh(
-            new THREE.ConeGeometry(0.15, 0.32, 16),
+            new THREE.ConeGeometry(0.16, 0.34, 16),
             warheadMat
         );
         warhead.rotation.x = -Math.PI / 2;
-        warhead.position.set(0, 0, -1.2);
-        bazookaGroup.add(warhead);
+        warhead.position.set(0, 0, -1.24);
+        recoilBarrelGroup.add(warhead);
 
         const sight = new THREE.Mesh(
             new THREE.BoxGeometry(0.12, 0.16, 0.34),
             bandMat
         );
-        sight.position.set(0.14, 0.22, -0.25);
+        sight.position.set(0.14, 0.23, -0.25);
         sight.castShadow = true;
-        bazookaGroup.add(sight);
+        recoilBarrelGroup.add(sight);
 
+        bazookaGroup.add(recoilBarrelGroup);
         toolVisualGroup.add(bazookaGroup);
+
+        const bazookaController = {
+            barrelGroup: recoilBarrelGroup,
+            recoilOffset: 0
+        };
+        toolVisualGroup.userData.bazooka = bazookaController;
+        if (toolVisualGroup.parent) {
+            toolVisualGroup.parent.userData.bazooka = bazookaController;
+        }
         return null;
     }
 

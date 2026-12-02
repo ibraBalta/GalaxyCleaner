@@ -131,10 +131,12 @@ export const TOOLS_CONFIG = [
                 pushForce: 0,
                 pushWidthScale: 1,
                 pushLengthScale: 1,
-                maxCargo: Math.round(5000 + t * 5000),
-                bazookaRange: 16 + t * 14,
+                maxCargo: Math.round(6000 + t * 6000),
+                swordRange: 0,
+                swordInterval: 0,
+                bazookaRange: 20 + t * 16,
                 bazookaFireRate: 1.14,
-                bazookaExplosionRadius: 6.0 + t * 5.5
+                bazookaExplosionRadius: 8.5 + t * 7.5
             };
         }
     }

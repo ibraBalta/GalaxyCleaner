@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { SAVE_KEYS } from '../../../config/saveKeys.js';
 import { CelebrationBurst } from '../../../effects/CelebrationBurst.js';
 import { PlanetLevelScene } from '../shared/PlanetLevelScene.js';
+import { SaturnMartianRace } from './saturnMartianRace.js';
 import {
     setupSaturnBackdrop,
     setupSaturnIceChunks,
@@ -51,6 +52,13 @@ export class SaturnLevelScene extends PlanetLevelScene {
         setupSaturnRingSurface(this.scene, this.rotatingRingGroup, this.ringRadius, this.safeShipDistance);
         setupSaturnIceChunks(this.rotatingRingGroup, this.ringRadius);
 
+        this.martianRace = new SaturnMartianRace(
+            this.scene,
+            this.rotatingRingGroup,
+            this.ringRadius,
+            this.safeShipDistance
+        );
+
         this.celebration = new CelebrationBurst(this.scene, {
             colors: [0xfacc15, 0x38bdf8, 0xfde047, 0xffffff],
             count: 90,
@@ -98,6 +106,7 @@ export class SaturnLevelScene extends PlanetLevelScene {
 
     activateRingHarmony(animate = true) {
         this.harmonyActive = true;
+        this.martianRace?.startRace(animate);
         if (animate) {
             this.harmonyProgress = 0.01;
             this.celebration?.spawn();
@@ -112,6 +121,7 @@ export class SaturnLevelScene extends PlanetLevelScene {
         if (forceFresh) {
             this.harmonyActive = false;
             this.harmonyProgress = 0;
+            this.martianRace?.reset();
         } else if (this.remaining === 0 && this.cargoItems.length === 0) {
             this.activateRingHarmony(false);
         }
@@ -156,6 +166,7 @@ export class SaturnLevelScene extends PlanetLevelScene {
             this.harmonyProgress = Math.min(1, this.harmonyProgress + frameDt * 0.6);
         }
 
+        this.martianRace?.update(frameDt);
         this.celebration.update(frameDt);
     }
 

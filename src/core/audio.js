@@ -6,7 +6,7 @@ let compressor = null;
 let noiseBuffer = null;
 
 let activeVoices = 0;
-const MAX_VOICES = 12;
+const MAX_VOICES = 16;
 let lastCollectTime = 0;
 let lastSellTime = 0;
 let lastBazookaShotTime = 0;
@@ -227,7 +227,6 @@ export function playDoubleSwordSlashSound() {
 
     const pitchVar = 0.95 + Math.random() * 0.1;
 
-    // 1. Sifflement tranchant haute fréquence des deux lames
     triggerNoise({
         startFilterFreq: 3400 * pitchVar,
         endFilterFreq: 680 * pitchVar,
@@ -237,7 +236,6 @@ export function playDoubleSwordSlashSound() {
         q: 2.1
     });
 
-    // 2. Résonance métallique / énergétique de la coupe
     triggerTone({
         startFreq: 1280 * pitchVar,
         endFreq: 390 * pitchVar,
@@ -247,7 +245,6 @@ export function playDoubleSwordSlashSound() {
         filterFreq: 3000
     });
 
-    // 3. Impact grave de l'onde de zone
     triggerTone({
         startFreq: 165 * pitchVar,
         endFreq: 38,
@@ -259,56 +256,85 @@ export function playDoubleSwordSlashSound() {
 }
 
 export function playBazookaShotSound() {
-    if (!canPlaySound(0.12, lastBazookaShotTime, 2)) return;
+    if (!canPlaySound(0.12, lastBazookaShotTime, 3)) return;
     lastBazookaShotTime = audioCtx.currentTime;
 
+    const pitchVar = 0.94 + Math.random() * 0.12;
+
+    // Claquement lourd de mise à feu du tube
     triggerTone({
-        startFreq: 190,
-        endFreq: 48,
-        duration: 0.18,
-        volume: 0.09,
+        startFreq: 240 * pitchVar,
+        endFreq: 42,
+        duration: 0.22,
+        volume: 0.135,
         type: 'triangle',
-        filterFreq: 650
+        filterFreq: 780
     });
 
+    // Impulsion sub-basse de recul
+    triggerTone({
+        startFreq: 110 * pitchVar,
+        endFreq: 34,
+        duration: 0.2,
+        volume: 0.12,
+        type: 'sine',
+        filterFreq: 340
+    });
+
+    // Sifflement propulseur du missile
     triggerNoise({
-        startFilterFreq: 1600,
-        endFilterFreq: 320,
-        duration: 0.24,
-        volume: 0.085,
+        startFilterFreq: 2100 * pitchVar,
+        endFilterFreq: 420,
+        duration: 0.3,
+        volume: 0.11,
         filterType: 'bandpass',
-        q: 1.4
+        q: 1.5
     });
 }
 
 export function playBazookaExplosionSound() {
-    if (!canPlaySound(0.14, lastBazookaExplosionTime, 3)) return;
+    if (!canPlaySound(0.14, lastBazookaExplosionTime, 4)) return;
     lastBazookaExplosionTime = audioCtx.currentTime;
 
+    const pitchVar = 0.92 + Math.random() * 0.16;
+
+    // Impact sub-basse massif
     triggerTone({
-        startFreq: 120,
-        endFreq: 26,
-        duration: 0.45,
-        volume: 0.16,
+        startFreq: 145 * pitchVar,
+        endFreq: 22,
+        duration: 0.62,
+        volume: 0.22,
         type: 'sine',
-        filterFreq: 320
+        filterFreq: 360
     });
 
+    // Déflagration saturée grave-médium
     triggerTone({
-        startFreq: 85,
-        endFreq: 32,
-        duration: 0.34,
-        volume: 0.11,
+        startFreq: 98 * pitchVar,
+        endFreq: 28,
+        duration: 0.46,
+        volume: 0.155,
         type: 'sawtooth',
-        filterFreq: 240
+        filterFreq: 290
     });
 
+    // Craquement initial haute énergie
     triggerNoise({
-        startFilterFreq: 1100,
-        endFilterFreq: 110,
-        duration: 0.52,
-        volume: 0.15,
+        startFilterFreq: 2600 * pitchVar,
+        endFilterFreq: 280,
+        duration: 0.22,
+        volume: 0.16,
+        filterType: 'bandpass',
+        q: 0.9
+    });
+
+    // Grondement et souffle prolongé de l'explosion
+    triggerNoise({
+        startFilterFreq: 1250 * pitchVar,
+        endFilterFreq: 95,
+        duration: 0.68,
+        volume: 0.19,
         filterType: 'lowpass',
-        q: 0.8
+        q: 0.75
     });
 }
