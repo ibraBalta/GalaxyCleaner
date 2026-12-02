@@ -9,25 +9,25 @@ import { setupJupiterEnvironment } from './jupiterScenery.js';
 export class JupiterLevelScene extends PlanetLevelScene {
     constructor(vehicle, onHUDChange, itemConfig = {}) {
         const userOnWorldCleared = itemConfig.onWorldCleared;
-        const arenaHalfSize = itemConfig.arenaHalfSize ?? 140;
+        const arenaHalfSize = itemConfig.arenaHalfSize ?? 60;
 
         super(vehicle, onHUDChange, {
             ...itemConfig,
             count: itemConfig.count ?? 50000,
             arenaHalfSize,
             basePos: itemConfig.basePos ?? new THREE.Vector3(0, 0, 0),
-            baseRadius: itemConfig.baseRadius ?? 8.5,
-            safeShipMargin: itemConfig.safeShipMargin ?? 12.0,
+            baseRadius: itemConfig.baseRadius ?? 7.5,
+            safeShipMargin: itemConfig.safeShipMargin ?? 5.5,
             saveKey: SAVE_KEYS.WORLD_JUPITER,
             skyColor: 0x1c0d06,
-            fogNear: 95,
-            fogFar: 310,
+            fogNear: 50,
+            fogFar: 185,
             fenceStyle: 'none',
-            padRingColor: 0xf59e0b,
-            shipAccentColor: 0xf59e0b,
+            padRingColor: 0x38bdf8,
+            shipAccentColor: 0x38bdf8,
             metalness: 0.85,
             roughness: 0.18,
-            geometry: itemConfig.geometry || new THREE.OctahedronGeometry(0.32, 0),
+            geometry: itemConfig.geometry || new THREE.BoxGeometry(0.44, 0.5, 0.44),
             onWorldCleared: () => {
                 this.celebration?.spawn();
                 userOnWorldCleared?.();
@@ -47,7 +47,7 @@ export class JupiterLevelScene extends PlanetLevelScene {
             count: 110,
             size: 0.34,
             minRadius: this.baseRadius,
-            maxRadius: 45,
+            maxRadius: 26,
             minY: 0.8,
             rangeY: 2.0,
             speedXZ: 12,
@@ -63,18 +63,39 @@ export class JupiterLevelScene extends PlanetLevelScene {
         this.layoutNonOverlappingGrid();
     }
 
-    layoutNonOverlappingGrid() {
+    ensureGridPositions() {
         const count = this.itemConfig.count;
-        if (!this.itemAwake) {
-            this.itemAwake = new Uint8Array(count);
+        if (this._gridPosX && this._gridPosZ) return;
+
+        this._gridPosX = new Float32Array(count);
+        this._gridPosZ = new Float32Array(count);
+
+        const limit = this.arenaHalfSize - 1.1;
+        const span = limit * 2;
+        const safeDist = this.safeShipDistance + 0.4;
+        const safeDistSq = safeDist * safeDist;
+        const safeArea = Math.PI * safeDistSq;
+        const areaFactor = 1 + safeArea / Math.max(1, span * span - safeArea);
+
+        let cols = Math.ceil(Math.sqrt(count * areaFactor * 1.02));
+        while (true) {
+            const testStep = span / cols;
+            let validCount = 0;
+            for (let gz = 0; gz < cols; gz++) {
+                const z = -limit + (gz + 0.5) * testStep;
+                const dz = z - this.basePos.z;
+                for (let gx = 0; gx < cols; gx++) {
+                    const x = -limit + (gx + 0.5) * testStep;
+                    const dx = x - this.basePos.x;
+                    if (dx * dx + dz * dz >= safeDistSq) validCount++;
+                }
+            }
+            if (validCount >= count) break;
+            cols++;
         }
 
-        const limit = this.arenaHalfSize - 2.2;
-        const span = limit * 2;
-        const cols = Math.ceil(Math.sqrt(count * 1.02));
         const step = span / cols;
-        const maxJitter = Math.max(0, (step - 0.78) * 0.45);
-        const safeDistSq = (this.safeShipDistance + 1.0) ** 2;
+        const maxJitter = Math.max(0, (step - 0.48) * 0.4);
 
         let slot = 0;
         for (let i = 0; i < count; i++) {
@@ -97,10 +118,36 @@ export class JupiterLevelScene extends PlanetLevelScene {
                 }
             }
 
-            this.posX[i] = x;
-            this.posZ[i] = z;
+            this._gridPosX[i] = x;
+            this._gridPosZ[i] = z;
+        }
+    }
+
+    getInitialItemPosition(i) {
+        this.ensureGridPositions();
+        this.radiusArr[i] = 0.23 * (this.scaleX[i] || 1);
+        return {
+            x: this._gridPosX[i],
+            y: this.radiusArr[i],
+            z: this._gridPosZ[i]
+        };
+    }
+
+    layoutNonOverlappingGrid() {
+        const count = this.itemConfig.count;
+        if (!this.itemAwake) {
+            this.itemAwake = new Uint8Array(count);
+        }
+        this.ensureGridPositions();
+
+        for (let i = 0; i < count; i++) {
+            this.radiusArr[i] = 0.23 * this.scaleX[i];
+            this.posX[i] = this._gridPosX[i];
+            this.posZ[i] = this._gridPosZ[i];
             this.posY[i] = this.radiusArr[i];
             this.velX[i] = this.velY[i] = this.velZ[i] = 0;
+            this.rotX[i] = 0;
+            this.rotZ[i] = 0;
             this.itemAwake[i] = 0;
             this.syncInstanceMatrix(i);
         }
@@ -110,28 +157,44 @@ export class JupiterLevelScene extends PlanetLevelScene {
 
     spawnItems(forceFresh = false) {
         super.spawnItems(forceFresh);
-        this.layoutNonOverlappingGrid();
+        const count = this.itemConfig.count;
+        if (!this.itemAwake) {
+            this.itemAwake = new Uint8Array(count);
+        }
+        for (let i = 0; i < count; i++) {
+            this.rotX[i] = 0;
+            this.rotZ[i] = 0;
+            this.itemAwake[i] = 0;
+            if (this.active[i]) {
+                this.syncInstanceMatrix(i);
+            }
+        }
+        this.instancedItems.instanceMatrix.needsUpdate = true;
     }
 
     scatterDropItems(indices) {
         super.scatterDropItems(indices);
-        if (!indices) return;
+        if (!indices?.length) return;
         if (!this.itemAwake) {
             this.itemAwake = new Uint8Array(this.itemConfig.count);
         }
         for (let k = 0; k < indices.length; k++) {
             const idx = indices[k];
             if (idx >= 0 && idx < this.itemConfig.count) {
-                this.itemAwake[idx] = 1;
+                this.rotX[idx] = 0;
+                this.rotZ[idx] = 0;
+                this.itemAwake[idx] = 0;
+                this.syncInstanceMatrix(idx);
             }
         }
+        this.instancedItems.instanceMatrix.needsUpdate = true;
     }
 
     detonateBazooka(impactPos, explosionRadius, playerState) {
         const prevRemaining = this.remaining;
         super.detonateBazooka(impactPos, explosionRadius, playerState);
 
-        const expRadSq = (explosionRadius + 1.5) ** 2;
+        const expRadSq = (explosionRadius * 1.75) ** 2;
         for (let i = 0; i < this.itemConfig.count; i++) {
             if (!this.active[i]) {
                 this.itemAwake[i] = 0;
@@ -164,6 +227,7 @@ export class JupiterLevelScene extends PlanetLevelScene {
         const inBase = Math.hypot(playerState.pos.x - this.basePos.x, playerState.pos.z - this.basePos.z) < this.baseRadius;
         this.updateSelling(frameDt, playerState, inBase);
         this.updateBazooka(frameDt, playerState);
+        this.updateDoubleSword(frameDt, playerState);
 
         const subSteps = 2;
         const dt = frameDt / subSteps;
@@ -191,6 +255,7 @@ export class JupiterLevelScene extends PlanetLevelScene {
         const activeZoneR = Math.max(
             playerState.suctionRadius || 0,
             forkFrontDist + 4,
+            playerState.swordRange || 0,
             playerState.bazookaRange || 0,
             14
         );

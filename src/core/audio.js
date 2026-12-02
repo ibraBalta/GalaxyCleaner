@@ -11,6 +11,7 @@ let lastCollectTime = 0;
 let lastSellTime = 0;
 let lastBazookaShotTime = 0;
 let lastBazookaExplosionTime = 0;
+let lastSwordSlashTime = 0;
 let comboPitchStep = 0;
 let lastComboTime = 0;
 
@@ -217,6 +218,43 @@ export function playPopSound(pitch = 620, volume = 0.05) {
         volume: Math.min(0.07, volume),
         type: 'sine',
         filterFreq: 1900
+    });
+}
+
+export function playDoubleSwordSlashSound() {
+    if (!canPlaySound(0.14, lastSwordSlashTime, 3)) return;
+    lastSwordSlashTime = audioCtx.currentTime;
+
+    const pitchVar = 0.95 + Math.random() * 0.1;
+
+    // 1. Sifflement tranchant haute fréquence des deux lames
+    triggerNoise({
+        startFilterFreq: 3400 * pitchVar,
+        endFilterFreq: 680 * pitchVar,
+        duration: 0.26,
+        volume: 0.14,
+        filterType: 'bandpass',
+        q: 2.1
+    });
+
+    // 2. Résonance métallique / énergétique de la coupe
+    triggerTone({
+        startFreq: 1280 * pitchVar,
+        endFreq: 390 * pitchVar,
+        duration: 0.22,
+        volume: 0.08,
+        type: 'triangle',
+        filterFreq: 3000
+    });
+
+    // 3. Impact grave de l'onde de zone
+    triggerTone({
+        startFreq: 165 * pitchVar,
+        endFreq: 38,
+        duration: 0.28,
+        volume: 0.145,
+        type: 'sine',
+        filterFreq: 380
     });
 }
 

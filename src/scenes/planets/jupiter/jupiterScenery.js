@@ -77,7 +77,7 @@ export function setupJupiterEnvironment(scene, arenaHalfSize) {
     ground.receiveShadow = true;
     scene.add(ground);
 
-    // Bordure énergétique lumineuse autour de la plateforme géante
+    // Bordure énergétique lumineuse autour de la plateforme
     const borderGroup = new THREE.Group();
     const borderMat = new THREE.MeshBasicMaterial({ color: 0xf59e0b });
     const postMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.8, roughness: 0.3 });
@@ -96,7 +96,7 @@ export function setupJupiterEnvironment(scene, arenaHalfSize) {
     }
 
     const pylonGeo = new THREE.CylinderGeometry(0.55, 0.75, 3.6, 8);
-    const step = 16;
+    const step = 15;
     for (let i = -arenaHalfSize; i <= arenaHalfSize; i += step) {
         for (const [px, pz] of [
             [i, -arenaHalfSize],
@@ -114,9 +114,9 @@ export function setupJupiterEnvironment(scene, arenaHalfSize) {
     // Lunes galiléennes (Io, Europe, Ganymède) en arrière-plan
     const moons = new THREE.Group();
     const moonSpecs = [
-        { r: 14, color: 0xfde047, pos: [-160, 75, -220] },
-        { r: 10, color: 0xe0f2fe, pos: [190, 90, -240] },
-        { r: 22, color: 0xcbd5e1, pos: [40, 120, -280] }
+        { r: 10, color: 0xfde047, pos: [-90, 48, -125] },
+        { r: 7.5, color: 0xe0f2fe, pos: [105, 58, -135] },
+        { r: 15, color: 0xcbd5e1, pos: [22, 74, -155] }
     ];
     for (const m of moonSpecs) {
         const mesh = new THREE.Mesh(

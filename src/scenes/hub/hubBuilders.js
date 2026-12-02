@@ -98,6 +98,120 @@ export function createSpeedProp() {
 export function createToolProp(toolId) {
     const group = new THREE.Group();
 
+    if (toolId === 'double_sword') {
+        const hiltMat = new THREE.MeshStandardMaterial({
+            color: 0x1e293b,
+            metalness: 0.8,
+            roughness: 0.25
+        });
+        const guardMat = new THREE.MeshStandardMaterial({
+            color: 0xfacc15,
+            emissive: 0xca8a04,
+            emissiveIntensity: 0.45,
+            metalness: 0.65,
+            roughness: 0.25
+        });
+        const bladeMat = new THREE.MeshStandardMaterial({
+            color: 0x6ee7b7,
+            emissive: 0x10b981,
+            emissiveIntensity: 1.05,
+            metalness: 0.3,
+            roughness: 0.16
+        });
+
+        for (const side of [-1, 1]) {
+            const sword = new THREE.Group();
+            sword.position.set(side * 0.1, 1.05, side * 0.06);
+            sword.rotation.z = side * -0.42;
+
+            const pommel = new THREE.Mesh(new THREE.SphereGeometry(0.11, 12, 10), guardMat);
+            pommel.position.y = -0.78;
+            sword.add(pommel);
+
+            const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.075, 0.42, 12), hiltMat);
+            grip.position.y = -0.54;
+            sword.add(grip);
+
+            const guard = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.1, 0.16), guardMat);
+            guard.position.y = -0.32;
+            sword.add(guard);
+
+            const blade = new THREE.Mesh(new THREE.BoxGeometry(0.18, 1.25, 0.06), bladeMat);
+            blade.position.y = 0.34;
+            sword.add(blade);
+
+            const tip = new THREE.Mesh(new THREE.ConeGeometry(0.125, 0.32, 4), bladeMat);
+            tip.rotation.y = Math.PI / 4;
+            tip.position.y = 1.12;
+            sword.add(tip);
+
+            group.add(sword);
+        }
+        return group;
+    }
+
+    if (toolId === 'bazooka') {
+        const tubeMat = new THREE.MeshStandardMaterial({
+            color: 0x334155,
+            metalness: 0.72,
+            roughness: 0.28
+        });
+        const bandMat = new THREE.MeshStandardMaterial({
+            color: 0xef4444,
+            emissive: 0x991b1b,
+            emissiveIntensity: 0.55,
+            metalness: 0.45,
+            roughness: 0.3
+        });
+        const warheadMat = new THREE.MeshBasicMaterial({
+            color: 0xf97316
+        });
+
+        const launcher = new THREE.Group();
+        launcher.position.set(0, 0.95, 0);
+
+        const barrel = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.24, 0.24, 1.85, 18),
+            tubeMat
+        );
+        barrel.rotation.x = Math.PI / 2;
+        launcher.add(barrel);
+
+        const frontBell = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.31, 0.25, 0.28, 18),
+            bandMat
+        );
+        frontBell.rotation.x = Math.PI / 2;
+        frontBell.position.z = -0.92;
+        launcher.add(frontBell);
+
+        const rearBell = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.23, 0.3, 0.24, 18),
+            bandMat
+        );
+        rearBell.rotation.x = Math.PI / 2;
+        rearBell.position.z = 0.92;
+        launcher.add(rearBell);
+
+        const warhead = new THREE.Mesh(
+            new THREE.ConeGeometry(0.17, 0.36, 16),
+            warheadMat
+        );
+        warhead.rotation.x = -Math.PI / 2;
+        warhead.position.z = -1.05;
+        launcher.add(warhead);
+
+        const sight = new THREE.Mesh(
+            new THREE.BoxGeometry(0.14, 0.18, 0.36),
+            bandMat
+        );
+        sight.position.set(0.26, 0.18, -0.05);
+        launcher.add(sight);
+
+        group.add(launcher);
+        return group;
+    }
+
     if (toolId === 'twin_fork') {
         const forkMat = new THREE.MeshStandardMaterial({
             color: 0x64748b,

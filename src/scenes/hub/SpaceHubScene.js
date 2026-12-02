@@ -358,7 +358,14 @@ export class SpaceHubScene {
         }
         this.toolsState.owned = { twin_fork: true, ...(savedTools?.owned || {}) };
         this.toolsState.equipped = this.toolsState.owned[savedTools?.equipped] ? savedTools.equipped : 'twin_fork';
-        this.toolsState.levels = { twin_fork: 1, basic_vac: 1, '4way_suction': 1, bazooka: 1, ...(savedTools?.levels || {}) };
+        this.toolsState.levels = {
+            twin_fork: 1,
+            basic_vac: 1,
+            '4way_suction': 1,
+            double_sword: 1,
+            bazooka: 1,
+            ...(savedTools?.levels || {})
+        };
 
         this.applyToolState(playerState);
         playerState.pos.set(0, 0.08, 7);

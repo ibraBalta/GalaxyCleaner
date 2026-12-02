@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import {
     playCollectSound,
     playSellSound,
+    playDoubleSwordSlashSound,
     playBazookaShotSound,
     playBazookaExplosionSound
 } from '../../../core/audio.js';
@@ -72,8 +73,21 @@ export class PlanetLevelScene {
         this.rocketHeadGeo = new THREE.ConeGeometry(0.15, 0.3, 10);
         this.rocketHeadGeo.rotateX(-Math.PI / 2);
         this.explosionSphereGeo = new THREE.SphereGeometry(1, 20, 14);
-        this.explosionRingGeo = new THREE.RingGeometry(0.78, 1.0, 32);
+        this.explosionRingGeo = new THREE.RingGeometry(0.72, 1.0, 36);
         this.explosionRingGeo.rotateX(-Math.PI / 2);
+        this.explosionOuterRingGeo = new THREE.RingGeometry(0.86, 1.0, 36);
+        this.explosionOuterRingGeo.rotateX(-Math.PI / 2);
+
+        this.swordCooldown = 0;
+        this.swordBurstTimer = 0;
+        this.swordSlashes = [];
+        this.swordAoEWaves = [];
+        this.slashLineGeo = new THREE.PlaneGeometry(1.15, 0.14);
+        this.slashHalfGeo = new THREE.BoxGeometry(0.18, 0.28, 0.28);
+        this.swordWaveRingGeo = new THREE.RingGeometry(0.84, 1.0, 48);
+        this.swordWaveRingGeo.rotateX(-Math.PI / 2);
+        this.swordWaveArcGeo = new THREE.RingGeometry(0.32, 0.96, 40, 1, 0, Math.PI * 0.75);
+        this.swordWaveArcGeo.rotateX(-Math.PI / 2);
 
         this.setupLights();
         buildPlanetArena(this.scene, {
@@ -354,8 +368,293 @@ export class PlanetLevelScene {
             this.scene.remove(e.group);
             e.sphereMat.dispose();
             e.ringMat.dispose();
+            e.outerRingMat.dispose();
         }
         this.bazookaExplosions = [];
+    }
+
+    clearSwordEffects() {
+        this.swordCooldown = 0;
+        this.swordBurstTimer = 0;
+        for (const s of this.swordSlashes) {
+            this.scene.remove(s.group);
+            s.slashMat.dispose();
+            s.halfMat.dispose();
+        }
+        this.swordSlashes = [];
+
+        for (const w of this.swordAoEWaves) {
+            this.scene.remove(w.group);
+            w.ringMat.dispose();
+            w.arcMat.dispose();
+        }
+        this.swordAoEWaves = [];
+    }
+
+    spawnSwordAoEWave(originPos, maxRadius, baseRotation = 0) {
+        const group = new THREE.Group();
+        group.position.set(originPos.x, 0.36, originPos.z);
+
+        const ringMat = new THREE.MeshBasicMaterial({
+            color: 0x34d399,
+            transparent: true,
+            opacity: 0.92,
+            side: THREE.DoubleSide,
+            depthWrite: false
+        });
+        const ring = new THREE.Mesh(this.swordWaveRingGeo, ringMat);
+
+        const arcMat = new THREE.MeshBasicMaterial({
+            color: 0xa7f3d0,
+            transparent: true,
+            opacity: 0.52,
+            side: THREE.DoubleSide,
+            depthWrite: false
+        });
+        const arcA = new THREE.Mesh(this.swordWaveArcGeo, arcMat);
+        const arcB = new THREE.Mesh(this.swordWaveArcGeo, arcMat);
+        arcA.position.y = 0.04;
+        arcB.position.y = 0.06;
+        arcA.rotation.y = baseRotation;
+        arcB.rotation.y = baseRotation + Math.PI;
+
+        group.add(ring, arcA, arcB);
+        this.scene.add(group);
+
+        this.swordAoEWaves.push({
+            group,
+            ring,
+            arcA,
+            arcB,
+            ringMat,
+            arcMat,
+            maxRadius,
+            elapsed: 0,
+            duration: 0.34
+        });
+    }
+
+    spawnSwordSlash(x, y, z, colorHex, scale = 1) {
+        if (this.swordSlashes.length >= 28) return;
+
+        const group = new THREE.Group();
+        group.position.set(x, Math.max(0.32, y), z);
+
+        const slashMat = new THREE.MeshBasicMaterial({
+            color: 0x34d399,
+            transparent: true,
+            opacity: 0.95,
+            side: THREE.DoubleSide,
+            depthWrite: false
+        });
+        const slashLine = new THREE.Mesh(this.slashLineGeo, slashMat);
+        slashLine.rotation.set(-Math.PI / 3, Math.random() * Math.PI, (Math.random() - 0.5) * 0.9);
+        group.add(slashLine);
+
+        const halfMat = this.flyMat.clone();
+        halfMat.color.setHex(colorHex);
+        halfMat.transparent = true;
+        halfMat.opacity = 1.0;
+
+        const halfA = new THREE.Mesh(this.slashHalfGeo, halfMat);
+        const halfB = new THREE.Mesh(this.slashHalfGeo, halfMat);
+        halfA.scale.setScalar(scale);
+        halfB.scale.setScalar(scale);
+        group.add(halfA, halfB);
+
+        this.scene.add(group);
+
+        const angle = Math.random() * Math.PI * 2;
+        this.swordSlashes.push({
+            group,
+            slashLine,
+            halfA,
+            halfB,
+            slashMat,
+            halfMat,
+            dirX: Math.cos(angle),
+            dirZ: Math.sin(angle),
+            elapsed: 0,
+            duration: 0.24
+        });
+    }
+
+    getDoubleSwordController() {
+        if (this.vehicle?.group?.userData?.doubleSword) {
+            return this.vehicle.group.userData.doubleSword;
+        }
+        let found = null;
+        this.vehicle?.group?.traverse((child) => {
+            if (!found && child.userData?.doubleSword) {
+                found = child.userData.doubleSword;
+            }
+        });
+        return found;
+    }
+
+    updateDoubleSword(frameDt, playerState) {
+        // Mise à jour des ondes de coupe circulaires
+        for (let i = this.swordAoEWaves.length - 1; i >= 0; i--) {
+            const w = this.swordAoEWaves[i];
+            w.elapsed += frameDt;
+            const t = Math.min(1, w.elapsed / w.duration);
+            const easeOut = 1 - Math.pow(1 - t, 3);
+            const curRadius = Math.max(0.4, w.maxRadius * easeOut);
+
+            w.ring.scale.setScalar(curRadius);
+            w.arcA.scale.setScalar(curRadius * 0.96);
+            w.arcB.scale.setScalar(curRadius * 0.96);
+            w.arcA.rotation.y += frameDt * 13;
+            w.arcB.rotation.y += frameDt * 13;
+            w.ringMat.opacity = 0.92 * (1 - t);
+            w.arcMat.opacity = 0.52 * (1 - t);
+
+            if (t >= 1) {
+                this.scene.remove(w.group);
+                w.ringMat.dispose();
+                w.arcMat.dispose();
+                this.swordAoEWaves.splice(i, 1);
+            }
+        }
+
+        // Mise à jour des fragments découpés aspirés vers le stockage
+        for (let i = this.swordSlashes.length - 1; i >= 0; i--) {
+            const s = this.swordSlashes[i];
+            s.elapsed += frameDt;
+            const t = Math.min(1, s.elapsed / s.duration);
+            const easeOut = 1 - Math.pow(1 - t, 2);
+
+            s.slashLine.scale.set(1 + easeOut * 0.65, 1 - t * 0.6, 1);
+            s.slashMat.opacity = 0.95 * (1 - t);
+
+            const splitOffset = Math.sin(t * Math.PI) * 0.52;
+            s.halfA.position.set(s.dirX * splitOffset, 0.25 * t, s.dirZ * splitOffset);
+            s.halfB.position.set(-s.dirX * splitOffset, 0.25 * t, -s.dirZ * splitOffset);
+            s.halfA.rotation.set(t * 7, t * 5, 0);
+            s.halfB.rotation.set(-t * 7, -t * 5, 0);
+
+            s.group.position.lerp(
+                new THREE.Vector3(playerState.pos.x, 0.85, playerState.pos.z),
+                t * t * 0.58
+            );
+            const shrink = Math.max(0.05, 1 - t * 0.75);
+            s.halfA.scale.setScalar(shrink);
+            s.halfB.scale.setScalar(shrink);
+            s.halfMat.opacity = 1 - t * 0.85;
+
+            if (t >= 1) {
+                this.scene.remove(s.group);
+                s.slashMat.dispose();
+                s.halfMat.dispose();
+                this.swordSlashes.splice(i, 1);
+            }
+        }
+
+        this.swordCooldown = Math.max(0, this.swordCooldown - frameDt);
+        this.swordBurstTimer = Math.max(0, this.swordBurstTimer - frameDt);
+
+        const ds = this.getDoubleSwordController();
+        if (playerState.equippedTool !== 'double_sword') return;
+
+        const count = this.itemConfig.count;
+        const swordRange = playerState.swordRange || 9.5;
+        const swordRangeSq = swordRange * swordRange;
+        const baseRadSq = this.baseRadius * this.baseRadius;
+        const availableSpace = Math.max(0, playerState.maxCargo - playerState.cargo);
+
+        const candidates = [];
+        if (availableSpace > 0) {
+            for (let i = 0; i < count; i++) {
+                if (!this.active[i]) continue;
+                const ix = this.posX[i];
+                const iz = this.posZ[i];
+
+                const bdx = ix - this.basePos.x;
+                const bdz = iz - this.basePos.z;
+                if (bdx * bdx + bdz * bdz < baseRadSq) continue;
+
+                const dx = ix - playerState.pos.x;
+                const dz = iz - playerState.pos.z;
+                const distSq = dx * dx + dz * dz;
+                if (distSq <= swordRangeSq && this.posY[i] < 6.0) {
+                    candidates.push({ idx: i, distSq });
+                }
+            }
+        }
+
+        const hasTargets = candidates.length > 0;
+
+        // Déclenchement d'un grand coup de zone à intervalle régulier
+        if (hasTargets && this.swordCooldown <= 0) {
+            if (candidates.length > availableSpace) {
+                candidates.sort((a, b) => a.distSq - b.distSq);
+            }
+
+            const cutCount = Math.min(candidates.length, availableSpace);
+            const visualStep = Math.max(1, Math.ceil(cutCount / 22));
+
+            for (let k = 0; k < cutCount; k++) {
+                const idx = candidates[k].idx;
+                if (!this.active[idx]) continue;
+
+                const ix = this.posX[idx];
+                const iy = this.posY[idx];
+                const iz = this.posZ[idx];
+                const colorHex = this.colorHexArr[idx];
+                const scale = this.scaleX[idx];
+
+                this.active[idx] = 0;
+                if (this.itemAwake) {
+                    this.itemAwake[idx] = 0;
+                }
+                playerState.cargo++;
+                this.cargoItems.push({
+                    idx,
+                    value: this.valueArr[idx],
+                    color: colorHex
+                });
+                this.remaining--;
+                this.syncInstanceMatrix(idx);
+
+                if (k % visualStep === 0) {
+                    this.spawnSwordSlash(ix, iy, iz, colorHex, scale);
+                }
+            }
+
+            this.spawnSwordAoEWave(playerState.pos, swordRange, playerState.rotation);
+            playDoubleSwordSlashSound();
+
+            this.swordBurstTimer = 0.34;
+            this.swordCooldown = Math.max(0.25, playerState.swordInterval || 1.35);
+            this.worldDirty = true;
+            this.instancedItems.instanceMatrix.needsUpdate = true;
+            this.onHUDChange(false);
+        }
+
+        // Animation des deux épées sur les flancs du robot (rotation explosive sur chaque coup + charge)
+        if (ds) {
+            const burstRatio = Math.min(1, this.swordBurstTimer / 0.34);
+            const targetSpin = burstRatio > 0 ? 34 * burstRatio : hasTargets ? 7.5 : 0;
+            ds.spinSpeed = THREE.MathUtils.lerp(ds.spinSpeed, targetSpin, Math.min(1, 18 * frameDt));
+
+            if (ds.spinSpeed > 0.25) {
+                ds.spinAngle = (ds.spinAngle + ds.spinSpeed * frameDt) % (Math.PI * 2);
+                ds.leftPivot.rotation.x = ds.spinAngle;
+                ds.rightPivot.rotation.x = ds.spinAngle;
+
+                const discOpacity = Math.min(0.55, (ds.spinSpeed / 30) * 0.55);
+                ds.leftSlashDisc.visible = discOpacity > 0.04;
+                ds.rightSlashDisc.visible = discOpacity > 0.04;
+                ds.leftSlashDisc.material.opacity = discOpacity;
+                ds.rightSlashDisc.material.opacity = discOpacity;
+            } else {
+                ds.spinAngle = 0;
+                ds.leftPivot.rotation.x = THREE.MathUtils.lerp(ds.leftPivot.rotation.x, 0, Math.min(1, 12 * frameDt));
+                ds.rightPivot.rotation.x = THREE.MathUtils.lerp(ds.rightPivot.rotation.x, 0, Math.min(1, 12 * frameDt));
+                ds.leftSlashDisc.visible = false;
+                ds.rightSlashDisc.visible = false;
+            }
+        }
     }
 
     spawnBazookaRocket(origin, targetPos, explosionRadius) {
@@ -395,7 +694,10 @@ export class PlanetLevelScene {
 
     detonateBazooka(impactPos, explosionRadius, playerState) {
         const count = this.itemConfig.count;
-        const expRadSq = explosionRadius * explosionRadius;
+        const effectiveRadius = explosionRadius * 1.15;
+        const expRadSq = effectiveRadius * effectiveRadius;
+        const outerRadius = effectiveRadius * 1.45;
+        const outerRadSq = outerRadius * outerRadius;
         const baseRadSq = this.baseRadius * this.baseRadius;
         let collectedCount = 0;
         let matrixDirty = false;
@@ -414,8 +716,8 @@ export class PlanetLevelScene {
             const dz = iz - impactPos.z;
             const distSq = dx * dx + dz * dz;
 
-            if (distSq <= expRadSq && iy < 6.0) {
-                if (playerState.cargo < playerState.maxCargo) {
+            if (distSq <= outerRadSq && iy < 6.0) {
+                if (distSq <= expRadSq && playerState.cargo < playerState.maxCargo) {
                     this.active[i] = 0;
                     playerState.cargo++;
                     this.cargoItems.push({
@@ -429,9 +731,15 @@ export class PlanetLevelScene {
                     this.syncInstanceMatrix(i);
                 } else {
                     const dist = Math.sqrt(distSq) || 0.001;
-                    this.velX[i] += (dx / dist) * 16;
-                    this.velY[i] += 7.5;
-                    this.velZ[i] += (dz / dist) * 16;
+                    const nx = dx / dist;
+                    const nz = dz / dist;
+                    const rimFactor = Math.max(0.25, 1 - Math.max(0, dist - effectiveRadius * 0.65) / (outerRadius - effectiveRadius * 0.65));
+
+                    this.velX[i] += nx * (13 * rimFactor + 3.5);
+                    this.velY[i] = Math.max(this.velY[i], 6.0 + 4.5 * rimFactor);
+                    this.velZ[i] += nz * (13 * rimFactor + 3.5);
+                    this.posY[i] = Math.max(this.posY[i] + 0.08, this.radiusArr[i] + 0.08);
+                    matrixDirty = true;
                 }
             }
         }
@@ -451,31 +759,43 @@ export class PlanetLevelScene {
         const sphereMat = new THREE.MeshBasicMaterial({
             color: 0xf97316,
             transparent: true,
-            opacity: 0.78
+            opacity: 0.82
         });
         const sphere = new THREE.Mesh(this.explosionSphereGeo, sphereMat);
 
         const ringMat = new THREE.MeshBasicMaterial({
             color: 0xfacc15,
             transparent: true,
-            opacity: 0.9,
+            opacity: 0.95,
             side: THREE.DoubleSide
         });
         const ring = new THREE.Mesh(this.explosionRingGeo, ringMat);
         ring.position.y = -group.position.y + 0.08;
 
-        group.add(sphere, ring);
+        const outerRingMat = new THREE.MeshBasicMaterial({
+            color: 0xfb7185,
+            transparent: true,
+            opacity: 0.72,
+            side: THREE.DoubleSide
+        });
+        const outerRing = new THREE.Mesh(this.explosionOuterRingGeo, outerRingMat);
+        outerRing.position.y = -group.position.y + 0.1;
+
+        group.add(sphere, ring, outerRing);
         this.scene.add(group);
 
         this.bazookaExplosions.push({
             group,
             sphere,
             ring,
+            outerRing,
             sphereMat,
             ringMat,
-            maxRadius: explosionRadius,
+            outerRingMat,
+            maxRadius: effectiveRadius,
+            outerMaxRadius: outerRadius,
             elapsed: 0,
-            duration: 0.42
+            duration: 0.48
         });
 
         playBazookaExplosionSound();
@@ -522,16 +842,20 @@ export class PlanetLevelScene {
             const t = Math.min(1, e.elapsed / e.duration);
             const easeOut = 1 - Math.pow(1 - t, 3);
             const curRadius = Math.max(0.25, e.maxRadius * easeOut);
+            const curOuterRadius = Math.max(0.35, e.outerMaxRadius * (1 - Math.pow(1 - t, 2)));
 
-            e.sphere.scale.setScalar(curRadius * 0.72);
+            e.sphere.scale.setScalar(curRadius * 0.78);
             e.ring.scale.setScalar(curRadius);
-            e.sphereMat.opacity = 0.78 * (1 - t);
-            e.ringMat.opacity = 0.9 * (1 - t);
+            e.outerRing.scale.setScalar(curOuterRadius);
+            e.sphereMat.opacity = 0.82 * (1 - t);
+            e.ringMat.opacity = 0.95 * (1 - t);
+            e.outerRingMat.opacity = 0.72 * (1 - t);
 
             if (t >= 1) {
                 this.scene.remove(e.group);
                 e.sphereMat.dispose();
                 e.ringMat.dispose();
+                e.outerRingMat.dispose();
                 this.bazookaExplosions.splice(i, 1);
             }
         }
@@ -584,8 +908,8 @@ export class PlanetLevelScene {
                 Math.max(0.3, this.posY[bestIdx]),
                 this.posZ[bestIdx]
             );
-            this.spawnBazookaRocket(muzzle, target, playerState.bazookaExplosionRadius || 5.5);
-            this.bazookaCooldown = 1 / Math.max(0.1, playerState.bazookaFireRate || 0.75);
+            this.spawnBazookaRocket(muzzle, target, playerState.bazookaExplosionRadius || 6.0);
+            this.bazookaCooldown = 1 / Math.max(0.1, playerState.bazookaFireRate || 1.14);
         }
     }
 
@@ -595,6 +919,7 @@ export class PlanetLevelScene {
         this.sellAccumulator = this.sellInitialCargo = 0;
         this.suctionStreaks?.reset();
         this.clearBazookaEffects();
+        this.clearSwordEffects();
 
         playerState.pos.set(this.basePos.x + 1.8, 0, this.basePos.z + 1.8);
         playerState.vel.set(0, 0, 0);
@@ -715,6 +1040,7 @@ export class PlanetLevelScene {
         const inBase = Math.hypot(playerState.pos.x - this.basePos.x, playerState.pos.z - this.basePos.z) < this.baseRadius;
         this.updateSelling(frameDt, playerState, inBase);
         this.updateBazooka(frameDt, playerState);
+        this.updateDoubleSword(frameDt, playerState);
 
         const subSteps = 2;
         const dt = frameDt / subSteps;
